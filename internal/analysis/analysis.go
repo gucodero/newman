@@ -1,0 +1,373 @@
+// Package analysis is the first stage of the newman generator: it loads Go
+// packages with golang.org/x/tools/go/packages and discovers constructors
+// (New<Name>Factory / New<Name>Singleton) and the NewmanApplication entry
+// point, validating their signatures.
+package analysis
+
+import (
+	"fmt"
+	"go/token"
+	"go/types"
+	"sort"
+	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/tools/go/packages"
+
+	"github.com/gucodero/newman"
+	"github.com/gucodero/newman/internal/diag"
+)
+
+const (
+	// BuildTag is set while loading packages. Generated files carry the
+	// constraint //go:build !newmangen so a stale newman_gen.go never takes
+	// part in its own regeneration.
+	BuildTag = "newmangen"
+
+	// ApplicationName is the name of the entry-point function whose
+	// parameters are resolved by the generated runApp function.
+	ApplicationName = "NewmanApplication"
+
+	factorySuffix   = "Factory"
+	singletonSuffix = "Singleton"
+)
+
+// GeneratedIdents are the package-level identifiers declared by the generated
+// file. User code may reference them before the file exists, so "undefined"
+// errors about them are tolerated while loading.
+var GeneratedIdents = []string{"runApp", "newmanContainer", "newmanModules", "newmanInstance"}
+
+// Provider is a constructor discovered by its name.
+type Provider struct {
+	Func    *types.Func
+	Package *packages.Package
+	Scope   newman.Scope
+	// Type is the first result of the constructor: the key of the module.
+	Type types.Type
+	// Params are the constructor's parameters: its dependencies.
+	Params []*types.Var
+	// ReturnsError is true for constructors returning (T, error).
+	ReturnsError bool
+	Pos          token.Position
+}
+
+// Name returns the package-qualified constructor name, e.g.
+// "repository.NewUserRepositorySingleton".
+func (p *Provider) Name() string {
+	return p.Func.Pkg().Name() + "." + p.Func.Name()
+}
+
+// TypeString returns the module type qualified by package names, e.g.
+// "*repository.UserRepository".
+func (p *Provider) TypeString() string { return TypeString(p.Type) }
+
+// Application is the NewmanApplication entry point.
+type Application struct {
+	Func         *types.Func
+	Package      *packages.Package
+	Params       []*types.Var
+	ReturnsError bool
+	Pos          token.Position
+}
+
+// Program is the result of loading and scanning the requested packages.
+type Program struct {
+	// Packages are the root packages matched by the patterns.
+	Packages []*packages.Package
+	// Providers are sorted by package path and constructor name, which makes
+	// every later stage deterministic.
+	Providers []*Provider
+	// Application is nil when no NewmanApplication was found.
+	Application *Application
+}
+
+// Config controls how packages are loaded.
+type Config struct {
+	// Dir is the directory in which patterns are resolved. Empty means the
+	// current directory.
+	Dir string
+	// Patterns are go list patterns such as "./...". Empty means ".".
+	Patterns []string
+	// Tags are extra build tags; BuildTag is always added.
+	Tags []string
+	// Env overrides the environment of the underlying go command.
+	Env []string
+	// Overlay replaces file contents, as in packages.Config.Overlay.
+	Overlay map[string][]byte
+}
+
+// Load loads the packages described by cfg and scans them. Problems in the
+// user's code are returned as diagnostics; the error result is reserved for
+// failures of the go command itself.
+func Load(cfg Config) (*Program, diag.List, error) {
+	patterns := cfg.Patterns
+	if len(patterns) == 0 {
+		patterns = []string{"."}
+	}
+	tags := append([]string{BuildTag}, cfg.Tags...)
+	pcfg := &packages.Config{
+		Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax |
+			packages.NeedTypes | packages.NeedTypesInfo | packages.NeedImports,
+		Dir:        cfg.Dir,
+		Env:        cfg.Env,
+		BuildFlags: []string{"-tags=" + strings.Join(tags, ",")},
+		Overlay:    cfg.Overlay,
+	}
+	pkgs, err := packages.Load(pcfg, patterns...)
+	if err != nil {
+		return nil, nil, fmt.Errorf("newman: loading packages: %w", err)
+	}
+
+	var diags diag.List
+	if len(pkgs) == 0 {
+		diags.Errorf(token.Position{}, "no packages matched %s", strings.Join(patterns, " "))
+		return nil, diags, nil
+	}
+	collectLoadErrors(pkgs, &diags)
+	if diags.HasErrors() {
+		return nil, diags, nil
+	}
+
+	prog := &Program{Packages: pkgs}
+	var apps []*Application
+	for _, pkg := range pkgs {
+		scope := pkg.Types.Scope()
+		for _, name := range scope.Names() {
+			fn, ok := scope.Lookup(name).(*types.Func)
+			if !ok {
+				continue
+			}
+			if name == ApplicationName {
+				if app := scanApplication(pkg, fn, &diags); app != nil {
+					apps = append(apps, app)
+				}
+				continue
+			}
+			if s, ok := ClassifyName(name); ok {
+				if p := scanProvider(pkg, fn, s, &diags); p != nil {
+					prog.Providers = append(prog.Providers, p)
+				}
+			}
+		}
+	}
+
+	sort.Slice(prog.Providers, func(i, j int) bool {
+		a, b := prog.Providers[i].Func, prog.Providers[j].Func
+		if a.Pkg().Path() != b.Pkg().Path() {
+			return a.Pkg().Path() < b.Pkg().Path()
+		}
+		return a.Name() < b.Name()
+	})
+
+	switch len(apps) {
+	case 0:
+	case 1:
+		prog.Application = apps[0]
+	default:
+		d := diags.Errorf(apps[0].Pos, "%s is declared in %d packages; exactly one is allowed", ApplicationName, len(apps))
+		for _, a := range apps {
+			d.Details = append(d.Details, fmt.Sprintf("declared at %s (package %s)", a.Pos, a.Package.PkgPath))
+		}
+	}
+	return prog, diags, nil
+}
+
+// collectLoadErrors converts go list, parse and type errors into diagnostics,
+// skipping "undefined" errors about identifiers that the generator itself
+// will declare.
+func collectLoadErrors(pkgs []*packages.Package, diags *diag.List) {
+	packages.Visit(pkgs, nil, func(pkg *packages.Package) {
+		hasTypeErrors := false
+		for _, e := range pkg.Errors {
+			hasTypeErrors = hasTypeErrors || e.Kind == packages.TypeError
+		}
+		for _, e := range pkg.Errors {
+			switch {
+			case e.Kind == packages.TypeError && refersToGenerated(e.Msg):
+			case e.Kind == packages.ListError && strings.HasPrefix(e.Msg, "# "):
+				// Compiler output from go list: it repeats the type errors,
+				// so only report it when type checking found nothing.
+				if !hasTypeErrors {
+					reportCompilerOutput(e.Msg, diags)
+				}
+			default:
+				diags.Errorf(parsePos(e.Pos), "%s", e.Msg)
+			}
+		}
+	})
+}
+
+// reportCompilerOutput reports the lines of a "# pkg\nfile:line:col: msg"
+// block, minus those about generated identifiers.
+func reportCompilerOutput(msg string, diags *diag.List) {
+	for _, line := range strings.Split(msg, "\n") {
+		if line == "" || strings.HasPrefix(line, "# ") {
+			continue
+		}
+		pos, text := line, line
+		if i := strings.Index(line, ": "); i >= 0 {
+			pos, text = line[:i], line[i+2:]
+		}
+		if refersToGenerated(text) {
+			continue
+		}
+		diags.Errorf(parsePos(pos), "%s", text)
+	}
+}
+
+func refersToGenerated(msg string) bool {
+	name, ok := strings.CutPrefix(msg, "undefined: ")
+	if !ok {
+		return false
+	}
+	if i := strings.LastIndexByte(name, '.'); i >= 0 {
+		name = name[i+1:]
+	}
+	for _, g := range GeneratedIdents {
+		if name == g {
+			return true
+		}
+	}
+	return false
+}
+
+// parsePos parses positions of the form file:line:col or file:line.
+func parsePos(s string) token.Position {
+	var pos token.Position
+	if s == "" || s == "-" {
+		return pos
+	}
+	parts := strings.Split(s, ":")
+	nums := 0
+	for i := len(parts) - 1; i > 0 && nums < 2; i-- {
+		if _, err := strconv.Atoi(parts[i]); err != nil {
+			break
+		}
+		nums++
+	}
+	pos.Filename = strings.Join(parts[:len(parts)-nums], ":")
+	if nums >= 1 {
+		pos.Line, _ = strconv.Atoi(parts[len(parts)-nums])
+	}
+	if nums == 2 {
+		pos.Column, _ = strconv.Atoi(parts[len(parts)-1])
+	}
+	return pos
+}
+
+// ClassifyName reports whether name follows the constructor naming convention
+// and, if so, which scope it declares. The part between the "New" (or "new")
+// prefix and the suffix must be non-empty and start with an upper-case
+// letter, a digit or an underscore, so NewsletterFactory is not a
+// constructor while NewNewsletterFactory is.
+func ClassifyName(name string) (newman.Scope, bool) {
+	rest, ok := strings.CutPrefix(name, "New")
+	if !ok {
+		if rest, ok = strings.CutPrefix(name, "new"); !ok {
+			return 0, false
+		}
+	}
+	var scope newman.Scope
+	switch {
+	case strings.HasSuffix(rest, factorySuffix):
+		scope, rest = newman.ScopeFactory, strings.TrimSuffix(rest, factorySuffix)
+	case strings.HasSuffix(rest, singletonSuffix):
+		scope, rest = newman.ScopeSingleton, strings.TrimSuffix(rest, singletonSuffix)
+	default:
+		return 0, false
+	}
+	r, _ := utf8.DecodeRuneInString(rest)
+	if rest == "" || !(unicode.IsUpper(r) || unicode.IsDigit(r) || r == '_') {
+		return 0, false
+	}
+	return scope, true
+}
+
+func scanProvider(pkg *packages.Package, fn *types.Func, scope newman.Scope, diags *diag.List) *Provider {
+	pos := pkg.Fset.Position(fn.Pos())
+	qname := pkg.Name + "." + fn.Name()
+	sig := fn.Type().(*types.Signature)
+	ok := checkCommon(sig, pos, "constructor "+qname, diags)
+
+	res := sig.Results()
+	p := &Provider{Func: fn, Package: pkg, Scope: scope, Pos: pos}
+	switch {
+	case res.Len() == 1 && !isError(res.At(0).Type()):
+		p.Type = res.At(0).Type()
+	case res.Len() == 2 && !isError(res.At(0).Type()) && isError(res.At(1).Type()):
+		p.Type, p.ReturnsError = res.At(0).Type(), true
+	default:
+		diags.Errorf(pos, "constructor %s must return T or (T, error); it returns %s", qname, tupleString(res))
+		ok = false
+	}
+	if !ok {
+		return nil
+	}
+	for i := 0; i < sig.Params().Len(); i++ {
+		p.Params = append(p.Params, sig.Params().At(i))
+	}
+	return p
+}
+
+func scanApplication(pkg *packages.Package, fn *types.Func, diags *diag.List) *Application {
+	pos := pkg.Fset.Position(fn.Pos())
+	sig := fn.Type().(*types.Signature)
+	ok := checkCommon(sig, pos, ApplicationName, diags)
+
+	app := &Application{Func: fn, Package: pkg, Pos: pos}
+	res := sig.Results()
+	switch {
+	case res.Len() == 0:
+	case res.Len() == 1 && isError(res.At(0).Type()):
+		app.ReturnsError = true
+	default:
+		diags.Errorf(pos, "%s must return nothing or error; it returns %s", ApplicationName, tupleString(res))
+		ok = false
+	}
+	if !ok {
+		return nil
+	}
+	for i := 0; i < sig.Params().Len(); i++ {
+		app.Params = append(app.Params, sig.Params().At(i))
+	}
+	return app
+}
+
+func checkCommon(sig *types.Signature, pos token.Position, what string, diags *diag.List) bool {
+	ok := true
+	if sig.TypeParams().Len() > 0 {
+		diags.Errorf(pos, "%s must not be generic", what)
+		ok = false
+	}
+	if sig.Variadic() {
+		diags.Errorf(pos, "%s must not be variadic", what)
+		ok = false
+	}
+	return ok
+}
+
+var errorType = types.Universe.Lookup("error").Type()
+
+func isError(t types.Type) bool { return types.Identical(t, errorType) }
+
+func tupleString(t *types.Tuple) string {
+	if t.Len() == 0 {
+		return "nothing"
+	}
+	parts := make([]string, t.Len())
+	for i := range parts {
+		parts[i] = TypeString(t.At(i).Type())
+	}
+	if len(parts) == 1 {
+		return parts[0]
+	}
+	return "(" + strings.Join(parts, ", ") + ")"
+}
+
+// TypeString formats t qualifying named types with their package name, which
+// is how types read in diagnostics.
+func TypeString(t types.Type) string {
+	return types.TypeString(t, func(p *types.Package) string { return p.Name() })
+}

@@ -1,0 +1,64 @@
+package main
+
+import (
+	"errors"
+	nethttp "net/http"
+	"testing"
+
+	"github.com/gucodero/newman"
+	"github.com/gucodero/newman/examples/multipkg/database"
+	"github.com/gucodero/newman/examples/multipkg/order"
+	"github.com/gucodero/newman/examples/multipkg/service"
+	"github.com/gucodero/newman/examples/multipkg/user"
+)
+
+// The modules are process-wide, so this single test checks laziness first,
+// before anything else resolves the database.
+func TestLazySingletonsAndFactories(t *testing.T) {
+	if n := database.Connections(); n != 0 {
+		t.Fatalf("database built before first use: %d connections", n)
+	}
+
+	// Building the container registers modules but builds nothing.
+	c := newmanContainer()
+	if !newman.Has[database.DB](c) || database.Connections() != 0 {
+		t.Fatal("container creation must not build singletons")
+	}
+
+	var report *service.Report
+	err := runApp(func(srv *nethttp.Server, r *service.Report) error {
+		report = r
+		if srv.Addr != ":8080" {
+			t.Errorf("Addr = %q", srv.Addr)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if database.Connections() != 1 {
+		t.Fatalf("connections = %d, want 1", database.Connections())
+	}
+
+	// Same-named constructors in different packages are distinct modules.
+	if newman.MustResolve[*user.Repository](c) == nil || newman.MustResolve[*order.Repository](c) == nil {
+		t.Fatal("repositories not resolvable")
+	}
+
+	r2 := newman.MustResolve[*service.Report](c)
+	if r2 == report || r2.Log == report.Log {
+		t.Error("factory modules must produce new instances (including their factory dependencies)")
+	}
+	_ = newman.MustResolve[database.DB](c)
+	if database.Connections() != 1 {
+		t.Errorf("singleton rebuilt: %d connections", database.Connections())
+	}
+}
+
+func TestApplicationErrorIsReturned(t *testing.T) {
+	want := errors.New("app failed")
+	err := runApp(func(*nethttp.Server, *service.Report) error { return want })
+	if !errors.Is(err, want) {
+		t.Fatalf("err = %v, want %v", err, want)
+	}
+}

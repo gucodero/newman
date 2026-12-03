@@ -1,0 +1,5 @@
+.DS_Store
+/newman
+*.test
+*.out
+coverage.*
