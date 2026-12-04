@@ -48,6 +48,12 @@ type Provider struct {
 	Type types.Type
 	// Params are the constructor's parameters: its dependencies.
 	Params []*types.Var
+	// Named is the identifier given with //newman:named, or "" for the
+	// default module of Type.
+	Named string
+	// Inject has one entry per parameter: the identifier of the module the
+	// parameter receives (from //newman:inject), or "" for the default one.
+	Inject []string
 	// ReturnsError is true for constructors returning (T, error).
 	ReturnsError bool
 	Pos          token.Position
@@ -63,11 +69,22 @@ func (p *Provider) Name() string {
 // "*repository.UserRepository".
 func (p *Provider) TypeString() string { return TypeString(p.Type) }
 
+// KeyString describes the module key: its type and, for named modules, its
+// identifier, e.g. `*sql.DB named "replica"`.
+func (p *Provider) KeyString() string {
+	if p.Named == "" {
+		return p.TypeString()
+	}
+	return fmt.Sprintf("%s named %q", p.TypeString(), p.Named)
+}
+
 // Application is the NewmanApplication entry point.
 type Application struct {
-	Func         *types.Func
-	Package      *packages.Package
-	Params       []*types.Var
+	Func    *types.Func
+	Package *packages.Package
+	Params  []*types.Var
+	// Inject has one entry per parameter, as in Provider.Inject.
+	Inject       []string
 	ReturnsError bool
 	Pos          token.Position
 }
@@ -133,22 +150,29 @@ func Load(cfg Config) (*Program, diag.List, error) {
 	prog := &Program{Packages: pkgs}
 	var apps []*Application
 	for _, pkg := range pkgs {
+		directives := collectDirectives(pkg, &diags)
 		scope := pkg.Types.Scope()
 		for _, name := range scope.Names() {
 			fn, ok := scope.Lookup(name).(*types.Func)
 			if !ok {
 				continue
 			}
+			ds := directives[fn]
 			if name == ApplicationName {
-				if app := scanApplication(pkg, fn, &diags); app != nil {
+				if app := scanApplication(pkg, fn, ds, &diags); app != nil {
 					apps = append(apps, app)
 				}
 				continue
 			}
 			if s, ok := ClassifyName(name); ok {
-				if p := scanProvider(pkg, fn, s, &diags); p != nil {
+				if p := scanProvider(pkg, fn, s, ds, &diags); p != nil {
 					prog.Providers = append(prog.Providers, p)
 				}
+				continue
+			}
+			if ds != nil {
+				diags.Errorf(ds.pos, "newman directives are only allowed on constructors (New<Name>Factory, New<Name>Singleton) and on %s; %s is neither",
+					ApplicationName, name)
 			}
 		}
 	}
@@ -285,7 +309,7 @@ func ClassifyName(name string) (newman.Scope, bool) {
 	return scope, true
 }
 
-func scanProvider(pkg *packages.Package, fn *types.Func, scope newman.Scope, diags *diag.List) *Provider {
+func scanProvider(pkg *packages.Package, fn *types.Func, scope newman.Scope, ds *funcDirectives, diags *diag.List) *Provider {
 	pos := pkg.Fset.Position(fn.Pos())
 	qname := pkg.Name + "." + fn.Name()
 	sig := fn.Type().(*types.Signature)
@@ -308,13 +332,23 @@ func scanProvider(pkg *packages.Package, fn *types.Func, scope newman.Scope, dia
 	for i := 0; i < sig.Params().Len(); i++ {
 		p.Params = append(p.Params, sig.Params().At(i))
 	}
+	if ds != nil {
+		p.Named = ds.named
+	}
+	if p.Inject, ok = resolveInject(ds, p.Params, "constructor "+qname, diags); !ok {
+		return nil
+	}
 	return p
 }
 
-func scanApplication(pkg *packages.Package, fn *types.Func, diags *diag.List) *Application {
+func scanApplication(pkg *packages.Package, fn *types.Func, ds *funcDirectives, diags *diag.List) *Application {
 	pos := pkg.Fset.Position(fn.Pos())
 	sig := fn.Type().(*types.Signature)
 	ok := checkCommon(sig, pos, ApplicationName, diags)
+	if ds != nil && ds.named != "" {
+		diags.Errorf(ds.namedPos, "//newman:named is not allowed on %s: it is not a module; use //newman:inject to choose the modules it receives", ApplicationName)
+		ok = false
+	}
 
 	app := &Application{Func: fn, Package: pkg, Pos: pos}
 	res := sig.Results()
@@ -331,6 +365,9 @@ func scanApplication(pkg *packages.Package, fn *types.Func, diags *diag.List) *A
 	}
 	for i := 0; i < sig.Params().Len(); i++ {
 		app.Params = append(app.Params, sig.Params().At(i))
+	}
+	if app.Inject, ok = resolveInject(ds, app.Params, ApplicationName, diags); !ok {
+		return nil
 	}
 	return app
 }

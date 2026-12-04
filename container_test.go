@@ -4,6 +4,7 @@ import (
 	"errors"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/gucodero/newman"
@@ -162,4 +163,138 @@ func TestScopeString(t *testing.T) {
 			t.Errorf("%d.String() = %q, want %q", s, s.String(), want)
 		}
 	}
+}
+
+// TestBindAfterResolve checks that a module registered after the container was
+// used is visible to later lookups.
+func TestBindAfterResolve(t *testing.T) {
+	c := newman.NewContainer()
+	newman.RegisterSingleton(c, newman.Infallible(func() *postgres { return &postgres{id: 1} }))
+	newman.MustResolve[*postgres](c)
+	if newman.Has[database](c) {
+		t.Fatal("database registered before Bind")
+	}
+	newman.RegisterFactory(c, newman.Infallible(func() database { return &postgres{id: 2} }))
+	if got := newman.MustResolve[database](c).(*postgres).id; got != 2 {
+		t.Errorf("database id = %d, want 2", got)
+	}
+	if n := len(c.Types()); n != 2 {
+		t.Errorf("Types() has %d entries, want 2", n)
+	}
+}
+
+// TestConcurrentBindAndResolve runs registrations and lookups at once; run
+// it with -race.
+func TestConcurrentBindAndResolve(t *testing.T) {
+	c := newman.NewContainer()
+	newman.RegisterSingleton(c, newman.Infallible(func() *postgres { return &postgres{} }))
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 1000; j++ {
+				if _, err := newman.Resolve[*postgres](c); err != nil {
+					t.Error(err)
+					return
+				}
+			}
+		}()
+	}
+	newman.RegisterFactory(c, newman.Infallible(func() database { return &postgres{} }))
+	newman.RegisterFactory(c, newman.Infallible(func() string { return "x" }))
+	wg.Wait()
+	if !newman.Has[database](c) || !newman.Has[string](c) {
+		t.Error("modules registered during lookups are missing")
+	}
+}
+
+// TestNamedModules checks a type with a default module and two named ones.
+func TestNamedModules(t *testing.T) {
+	c := newman.NewContainer()
+	newman.RegisterSingleton(c, newman.Infallible(func() *postgres { return &postgres{id: 1} }))
+	newman.RegisterSingletonNamed(c, "replica", newman.Infallible(func() *postgres { return &postgres{id: 2} }))
+	builds := 0
+	newman.RegisterFactoryNamed(c, "analytics", newman.Infallible(func() *postgres { builds++; return &postgres{id: 3} }))
+
+	if got := newman.MustResolve[*postgres](c).id; got != 1 {
+		t.Errorf("default id = %d, want 1", got)
+	}
+	replica := newman.MustResolveNamed[*postgres](c, "replica")
+	if replica.id != 2 || newman.MustResolveNamed[*postgres](c, "replica") != replica {
+		t.Error("named singleton must be built once and shared")
+	}
+	a1 := newman.MustResolveNamed[*postgres](c, "analytics")
+	a2 := newman.MustResolveNamed[*postgres](c, "analytics")
+	if a1.id != 3 || a1 == a2 || builds != 2 {
+		t.Error("named factory must build on every resolution")
+	}
+
+	if names := newman.Names[*postgres](c); strings.Join(names, ",") != "analytics,replica" {
+		t.Errorf("Names = %v", names)
+	}
+	if s, ok := newman.ScopeOfNamed[*postgres](c, "replica"); !ok || s != newman.ScopeSingleton {
+		t.Errorf("ScopeOfNamed(replica) = %v, %v", s, ok)
+	}
+	if !newman.HasNamed[*postgres](c, "analytics") || newman.HasNamed[*postgres](c, "missing") {
+		t.Error("HasNamed is wrong")
+	}
+
+	_, err := newman.ResolveNamed[*postgres](c, "missing")
+	if !errors.Is(err, newman.ErrNotRegistered) || !strings.Contains(err.Error(), `named "missing"`) {
+		t.Errorf("ResolveNamed(missing) err = %v", err)
+	}
+}
+
+// TestNamedOnlyType checks a type that has named modules and no default one.
+func TestNamedOnlyType(t *testing.T) {
+	c := newman.NewContainer()
+	newman.RegisterFactoryNamed(c, "a", newman.Infallible(func() database { return &postgres{} }))
+	if newman.Has[database](c) {
+		t.Error("Has must only see the default module")
+	}
+	if _, err := newman.Resolve[database](c); !errors.Is(err, newman.ErrNotRegistered) {
+		t.Errorf("Resolve err = %v, want ErrNotRegistered", err)
+	}
+	if types := c.Types(); len(types) != 1 || types[0] != reflect.TypeFor[database]() {
+		t.Errorf("Types = %v", types)
+	}
+}
+
+func TestBindNamedPanics(t *testing.T) {
+	one := newman.Infallible(func() int { return 1 })
+	tests := map[string]func(c *newman.Container){
+		"duplicate name": func(c *newman.Container) {
+			newman.RegisterFactoryNamed(c, "x", one)
+			newman.RegisterSingletonNamed(c, "x", one)
+		},
+		"empty name":    func(c *newman.Container) { newman.BindNamed(c, "", newman.ScopeFactory, one) },
+		"nil singleton": func(c *newman.Container) { newman.RegisterSingletonNamed[int](c, "x", nil) },
+		"bad scope":     func(c *newman.Container) { newman.BindNamed(c, "x", newman.Scope(9), one) },
+	}
+	for name, fn := range tests {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Fatal("expected panic")
+				}
+			}()
+			fn(newman.NewContainer())
+		})
+	}
+	// The same name for different types, and a default plus a named module of
+	// the same type, are both fine.
+	c := newman.NewContainer()
+	newman.RegisterFactoryNamed(c, "x", one)
+	newman.RegisterFactoryNamed(c, "x", newman.Infallible(func() string { return "" }))
+	newman.RegisterFactory(c, one)
+}
+
+func TestMustResolveNamedPanics(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("expected panic")
+		}
+	}()
+	newman.MustResolveNamed[int](newman.NewContainer(), "x")
 }

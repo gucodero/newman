@@ -8,12 +8,13 @@ Module path: `github.com/gucodero/newman`. Go 1.23+. The runtime package depends
 
 - A constructor is a top-level, non-generic, non-variadic function named `New<Name>Factory` or `New<Name>Singleton` returning `T` or `(T, error)`. `<Name>` must be non-empty and start with an upper-case letter, digit or `_` (`NewsletterFactory` is NOT a constructor).
 - The module key is the exact return type. `*T`, `T` and an interface `I` are different keys. There is no automatic interface binding: to inject `I`, a constructor must return `I`.
-- Exactly one constructor per type. Two values of the same underlying type need distinct named types (`type DSN string`).
+- At most one default constructor per type; more instances of the same type need an identifier (`//newman:named <id>`, see below) or distinct named types (`type DSN string`).
 - Constructor parameters are its dependencies; every parameter type needs a provider.
 - `Factory` = new value on every resolution. `Singleton` = built lazily on first resolution, then shared; build errors are not cached (retried next time). A singleton depending on a factory triggers a warning (captive dependency).
 - Exactly one `func NewmanApplication(deps...)` or `func NewmanApplication(deps...) error` in the scanned packages, usually in package `main`.
 - Call it with `runApp(NewmanApplication)`; `runApp` returns `error`. Its parameter type is exactly the signature of NewmanApplication.
 - Unexported constructors (`newXSingleton`) are allowed only in the package that receives `newman_gen.go`. Constructors in another `main` package cannot be used.
+- A type has at most one default constructor plus zero or more named ones. Name a constructor with the directive `//newman:named <id>` right above it (no blank line, no space after `//`); `<id>` is a letter followed by letters, digits, `_`, `-` or `.`. A parameter receives the default module of its type unless the consumer (a constructor or NewmanApplication) has `//newman:inject <param>=<id>` (several pairs per line or several lines allowed).
 - Do not declare `runApp`, `newmanContainer`, `newmanModules` or `newmanInstance` in the output package. Do not use the build tag `newmangen`.
 - Never edit `newman_gen.go`; re-run `go generate` after changing constructors and commit the result.
 
@@ -72,10 +73,11 @@ Then: `go generate ./... && go run .`
 
 - `type Scope` with `ScopeFactory`, `ScopeSingleton`.
 - `NewContainer() *Container`; `(*Container).Types() []reflect.Type`.
-- `Resolve[T](c) (T, error)`; `MustResolve[T](c) T`; `Has[T](c) bool`; `ScopeOf[T](c) (Scope, bool)`.
-- `RegisterFactory[T](c, func() (T, error))`; `RegisterSingleton[T](c, func() (T, error))` (lazy, cached); `Bind[T](c, scope, func() (T, error))` (no caching, used by generated code). Duplicate registration panics.
+- `Resolve[T](c) (T, error)`; `MustResolve[T](c) T`; `Has[T](c) bool`; `ScopeOf[T](c) (Scope, bool)` — default module only.
+- Named modules: `ResolveNamed[T](c, id) (T, error)`; `MustResolveNamed[T](c, id) T`; `HasNamed[T](c, id) bool`; `ScopeOfNamed[T](c, id) (Scope, bool)`; `Names[T](c) []string`; `RegisterFactoryNamed`, `RegisterSingletonNamed`, `BindNamed` (same as the unnamed ones plus an id).
+- `RegisterFactory[T](c, func() (T, error))`; `RegisterSingleton[T](c, func() (T, error))` (lazy, cached); `Bind[T](c, scope, func() (T, error))` (no caching, used by generated code). Registering a type's default module twice, or the same id twice for a type, panics.
 - `Infallible[T](func() T) func() (T, error)`.
-- `Lazy[T]`: `Get(build func() (T, error)) (T, error)`, `Built() bool`. Thread-safe, does not cache errors or panics.
+- `Lazy[T]`: `Get(build func() (T, error)) (T, error)`, `Built() bool`. Thread-safe, does not cache errors or panics; callers waiting for a failing build share its error.
 - `ErrNotRegistered` (use `errors.Is`); `*BuildError{Constructor string, Err error}` wraps constructor errors (use `errors.As`).
 
 ## CLI
@@ -86,14 +88,15 @@ Then: `go generate ./... && go run .`
 
 - `circular dependency detected` followed by the full path `A -> B -> ... -> A`.
 - `no provider for T, required by parameter p of pkg.NewXFactory` with hints (interface implementations, `T` vs `*T`).
-- `multiple providers for T`.
+- `multiple providers for T` (default) or `multiple providers for T named "id"`.
+- `no default provider for T` when T only has named providers (choose one with `//newman:inject`); `no provider for T named "id"`.
+- directive errors: unknown directive (with a suggestion), invalid identifier, malformed inject pair, inject naming an unknown parameter, directive not right above a function, `// newman:` with a space, directives on non-constructors, `//newman:named` on NewmanApplication.
 - invalid signatures (variadic, generic, wrong results), unexported constructors/types from other packages, multiple NewmanApplication, reserved identifiers.
 - warning: singleton depends on factory.
 
 ## Docs
 
 - [README.md](README.md): full user guide (Spanish).
-- [PLAN.md](PLAN.md): design and implementation plan (Spanish).
 - [doc.go](doc.go): package overview (godoc).
 - [examples/basic](examples/basic) and [examples/multipkg](examples/multipkg): runnable examples with generated code.
 - [internal/generator/testdata](internal/generator/testdata): one fixture per diagnostic.

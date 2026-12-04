@@ -8,7 +8,10 @@ type Repository struct {
 	db database.DB
 }
 
-// NewRepositorySingleton provides the order Repository singleton.
+// NewRepositorySingleton provides the order Repository singleton. It only
+// reads, so it receives the read replica instead of the default database.
+//
+//newman:inject db=replica
 func NewRepositorySingleton(db database.DB) *Repository {
 	return &Repository{db: db}
 }

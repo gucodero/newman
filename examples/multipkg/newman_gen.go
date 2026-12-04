@@ -26,6 +26,7 @@ type newmanModules struct {
 	configSingletonLazy          newman.Lazy[*config.Config]
 	dbSingletonLazy              newman.Lazy[database.DB]
 	userRepositorySingletonLazy  newman.Lazy[*user.Repository]
+	replicaDBSingletonLazy       newman.Lazy[database.DB]
 	handlerSingletonLazy         newman.Lazy[*http.Handler]
 	orderRepositorySingletonLazy newman.Lazy[*order.Repository]
 	serverSingletonLazy          newman.Lazy[*http2.Server]
@@ -38,6 +39,7 @@ var newmanInstance = sync.OnceValue(func() *newmanModules {
 	newman.Bind[*config.Config](m.container, newman.ScopeSingleton, m.configSingleton)
 	newman.Bind[database.DB](m.container, newman.ScopeSingleton, m.dbSingleton)
 	newman.Bind[*user.Repository](m.container, newman.ScopeSingleton, m.userRepositorySingleton)
+	newman.BindNamed[database.DB](m.container, "replica", newman.ScopeSingleton, m.replicaDBSingleton)
 	newman.Bind[*http.Handler](m.container, newman.ScopeSingleton, m.handlerSingleton)
 	newman.Bind[*order.Repository](m.container, newman.ScopeSingleton, m.orderRepositorySingleton)
 	newman.Bind[*logging.Logger](m.container, newman.ScopeFactory, m.loggerFactory)
@@ -113,6 +115,23 @@ func (m *newmanModules) buildUserRepositorySingleton() (out *user.Repository, er
 	return user.NewRepositorySingleton(p0), nil
 }
 
+// replicaDBSingleton provides database.DB named "replica" (singleton) using database.NewReplicaDBSingleton.
+func (m *newmanModules) replicaDBSingleton() (database.DB, error) {
+	return m.replicaDBSingletonLazy.Get(m.buildReplicaDBSingleton)
+}
+
+// buildReplicaDBSingleton calls database.NewReplicaDBSingleton. It runs at most once successfully.
+func (m *newmanModules) buildReplicaDBSingleton() (out database.DB, err error) {
+	p0, err := m.configSingleton()
+	if err != nil {
+		return out, err
+	}
+	if out, err = database.NewReplicaDBSingleton(p0); err != nil {
+		return out, &newman.BuildError{Constructor: "database.NewReplicaDBSingleton", Err: err}
+	}
+	return out, nil
+}
+
 // handlerSingleton provides *http.Handler (singleton) using http.NewHandlerSingleton.
 func (m *newmanModules) handlerSingleton() (*http.Handler, error) {
 	return m.handlerSingletonLazy.Get(m.buildHandlerSingleton)
@@ -134,7 +153,7 @@ func (m *newmanModules) orderRepositorySingleton() (*order.Repository, error) {
 
 // buildOrderRepositorySingleton calls order.NewRepositorySingleton. It runs at most once successfully.
 func (m *newmanModules) buildOrderRepositorySingleton() (out *order.Repository, err error) {
-	p0, err := m.dbSingleton()
+	p0, err := m.replicaDBSingleton()
 	if err != nil {
 		return out, err
 	}

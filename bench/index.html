@@ -1,0 +1,612 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>newman · benchmarks</title>
+<style>
+  .viz-root {
+    color-scheme: light;
+    --page: #f9f9f9;
+    --surface-1: #ffffff;
+    --text-primary: #191919;
+    --text-secondary: #666666;
+    --grid: #e7e7e7;
+    --axis: #c2c2c2;
+    --border: rgba(11, 11, 11, 0.10);
+    --series-1: #257de0;
+    --faster: #257de0;
+    --slower: #ec4647;
+    --neutral: #c2c2c2;
+    --good: #0aac23;
+    --critical: #dc3c3d;
+    --hover: rgba(11, 11, 11, 0.04);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) .viz-root {
+      color-scheme: dark;
+      --page: #0b0b0b;
+      --surface-1: #191919;
+      --text-primary: #efefef;
+      --text-secondary: #9c9c9c;
+      --grid: #303030;
+      --axis: #474747;
+      --border: rgba(255, 255, 255, 0.10);
+      --series-1: #338ced;
+      --faster: #338ced;
+      --slower: #eb6263;
+      --neutral: #5a5a5a;
+      --good: #0aac23;
+      --critical: #dc3c3d;
+      --hover: rgba(255, 255, 255, 0.05);
+    }
+  }
+  :root[data-theme="dark"] .viz-root {
+    color-scheme: dark;
+    --page: #0b0b0b;
+    --surface-1: #191919;
+    --text-primary: #efefef;
+    --text-secondary: #9c9c9c;
+    --grid: #303030;
+    --axis: #474747;
+    --border: rgba(255, 255, 255, 0.10);
+    --series-1: #338ced;
+    --faster: #338ced;
+    --slower: #eb6263;
+    --neutral: #5a5a5a;
+    --hover: rgba(255, 255, 255, 0.05);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body.viz-root {
+    background: var(--page);
+    color: var(--text-primary);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 1180px; margin: 0 auto; padding: 32px 24px 64px; }
+  h1 { font-size: 22px; margin: 0 0 4px; font-weight: 600; }
+  h2 { font-size: 16px; margin: 0 0 4px; font-weight: 600; }
+  .sub { color: var(--text-secondary); margin: 0; }
+  .num { font-variant-numeric: tabular-nums; }
+
+  .filters { display: flex; flex-wrap: wrap; gap: 16px; align-items: end; margin: 24px 0 16px; }
+  .filters label { display: grid; gap: 4px; color: var(--text-secondary); font-size: 12px; }
+  .filters select {
+    font: inherit; color: var(--text-primary); background: var(--surface-1);
+    border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; min-width: 220px;
+  }
+  .notice {
+    border: 1px solid var(--border); border-left: 3px solid var(--axis); background: var(--surface-1);
+    border-radius: 8px; padding: 10px 14px; margin: 0 0 16px; color: var(--text-secondary);
+  }
+
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+  .tile .label { color: var(--text-secondary); font-size: 13px; display: flex; gap: 6px; align-items: center; }
+  .tile .value { font-size: 28px; font-weight: 600; margin-top: 2px; }
+
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin-bottom: 16px; }
+  .card > .sub { margin-bottom: 14px; }
+
+  .icon { display: inline-block; width: 16px; text-align: center; font-size: 11px; }
+  .icon.good { color: var(--good); }
+  .icon.bad { color: var(--critical); }
+  .icon.same { color: var(--text-secondary); }
+
+  /* Diverging bars: change of the median against the base run. */
+  .div-head, .div-row { display: grid; grid-template-columns: minmax(180px, 34%) 1fr 150px; gap: 12px; align-items: center; }
+  .div-head { color: var(--text-secondary); font-size: 12px; margin-bottom: 4px; }
+  .div-head .poles { display: flex; justify-content: space-between; }
+  .div-row { min-height: 30px; border-radius: 6px; padding: 0 6px; margin: 0 -6px; outline: none; }
+  .div-row:hover, .div-row:focus-visible { background: var(--hover); }
+  .div-name { overflow-wrap: anywhere; }
+  .div-name .pkg { color: var(--text-secondary); font-size: 12px; }
+  .track { position: relative; height: 22px; }
+  .track::before { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--axis); }
+  .bar { position: absolute; top: 5px; height: 12px; }
+  .bar.neg { right: 50%; border-radius: 4px 0 0 4px; background: var(--faster); }
+  .bar.pos { left: 50%; border-radius: 0 4px 4px 0; background: var(--slower); }
+  .bar.same { background: var(--neutral); }
+  .div-val { display: flex; gap: 6px; align-items: baseline; justify-content: flex-start; }
+  .div-val .verdict { color: var(--text-secondary); font-size: 12px; }
+
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+  th { color: var(--text-secondary); font-weight: 500; font-size: 12px; }
+  td.r, th.r { text-align: right; }
+  .table-wrap { overflow-x: auto; }
+
+  .grid-title { margin: 28px 0 4px; }
+  .pkg-title { margin: 20px 0 10px; font-size: 13px; color: var(--text-secondary); font-weight: 600; }
+  .multiples { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px; }
+  .mini { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px 10px; }
+  .mini h3 { font-size: 14px; margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+  .mini .now { display: flex; gap: 8px; align-items: baseline; margin: 2px 0 6px; color: var(--text-secondary); font-size: 12px; }
+  .mini .now strong { color: var(--text-primary); font-size: 18px; font-weight: 600; }
+  .mini svg { display: block; width: 100%; overflow: visible; }
+  .mini svg text { fill: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+
+  details { margin-top: 16px; }
+  summary { cursor: pointer; color: var(--text-secondary); }
+
+  #tip {
+    position: fixed; z-index: 10; pointer-events: none; display: none; max-width: 320px;
+    background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 10px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12); font-size: 12px;
+  }
+  #tip .t-title { color: var(--text-secondary); margin-bottom: 4px; }
+  #tip .t-row { display: flex; gap: 8px; align-items: center; }
+  #tip .t-row strong { font-size: 14px; }
+  #tip .key { width: 12px; height: 2px; border-radius: 1px; background: var(--series-1); flex: none; }
+
+  .empty { text-align: center; padding: 64px 16px; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+</style>
+</head>
+<body class="viz-root">
+<main>
+  <h1>newman · benchmarks</h1>
+  <p class="sub" id="subtitle"></p>
+  <div id="app"></div>
+</main>
+<div id="tip" role="tooltip"></div>
+
+<script src="results/data.js"></script>
+<script>
+"use strict";
+
+const DATA = window.NEWMAN_BENCH;
+const RUNS = DATA && Array.isArray(DATA.runs) ? DATA.runs : [];
+const ALPHA = DATA && DATA.alpha ? DATA.alpha : 0.05;
+const THRESHOLD = (DATA && DATA.threshold ? DATA.threshold : 10) / 100;
+
+// ---------- helpers ----------
+
+function el(tag, attrs, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null) continue;
+    if (k === "class") node.className = v;
+    else if (k === "text") node.textContent = v;
+    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else node.setAttribute(k, v);
+  }
+  for (const c of children.flat()) {
+    if (c == null) continue;
+    node.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return node;
+}
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+function svg(tag, attrs) {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) node.setAttribute(k, v);
+  return node;
+}
+
+const keyOf = r => `${r.pkg} ${r.name} -${r.procs}`;
+const pkgLabel = p => (p === "." ? "runtime" : p);
+const nameLabel = r => r.name + (r.procs > 1 ? ` (${r.procs} CPU)` : "");
+
+function median(xs) {
+  if (!xs || !xs.length) return 0;
+  const s = [...xs].sort((a, b) => a - b);
+  const n = s.length;
+  return n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2;
+}
+
+function spread(xs) {
+  const m = median(xs);
+  if (!m || xs.length < 2) return "";
+  return "±" + Math.round(Math.max(...xs.map(x => Math.abs(x - m) / m)) * 100) + "%";
+}
+
+// Complementary error function (Numerical Recipes, error < 1.2e-7).
+function erfc(x) {
+  const z = Math.abs(x), t = 1 / (1 + 0.5 * z);
+  const r = t * Math.exp(-z * z - 1.26551223 + t * (1.00002368 + t * (0.37409196 + t * (0.09678418 +
+    t * (-0.18628806 + t * (0.27886807 + t * (-1.13520398 + t * (1.48851587 + t * (-0.82215223 + t * 0.17087277)))))))));
+  return x >= 0 ? r : 2 - r;
+}
+
+// Two-sided Mann-Whitney U test, normal approximation with tie and continuity
+// corrections: the same test `go run ./bench` uses.
+function mannWhitneyP(a, b) {
+  const n1 = a.length, n2 = b.length;
+  if (!n1 || !n2) return 1;
+  const all = [...a.map(v => [v, true]), ...b.map(v => [v, false])].sort((x, y) => x[0] - y[0]);
+  const n = n1 + n2;
+  let rankA = 0, ties = 0;
+  for (let i = 0; i < all.length;) {
+    let j = i;
+    while (j < all.length && all[j][0] === all[i][0]) j++;
+    const rank = (i + j + 1) / 2, t = j - i;
+    ties += t * t * t - t;
+    for (let k = i; k < j; k++) if (all[k][1]) rankA += rank;
+    i = j;
+  }
+  const u1 = rankA - n1 * (n1 + 1) / 2;
+  const u = Math.min(u1, n1 * n2 - u1);
+  const sigma = Math.sqrt(n1 * n2 / 12 * ((n + 1) - ties / (n * (n - 1))));
+  if (!sigma) return 1;
+  return Math.min(1, erfc(-((u - n1 * n2 / 2 + 0.5) / sigma) / Math.SQRT2));
+}
+
+function fmtNs(ns) {
+  if (ns < 10) return ns.toFixed(2) + " ns";
+  if (ns < 1000) return ns.toFixed(1) + " ns";
+  if (ns < 1e6) return (ns / 1e3).toFixed(2) + " µs";
+  return (ns / 1e6).toFixed(2) + " ms";
+}
+function fmtAxis(ns) {
+  if (ns === 0) return "0";
+  if (ns < 1000) return (+ns.toPrecision(3)) + " ns";
+  if (ns < 1e6) return (+(ns / 1e3).toPrecision(3)) + " µs";
+  return (+(ns / 1e6).toPrecision(3)) + " ms";
+}
+const fmtPct = c => (c > 0 ? "+" : c < 0 ? "−" : "") + Math.abs(c * 100).toFixed(1) + " %";
+const fmtDate = (d, opts) => new Date(d).toLocaleString("es", opts || { dateStyle: "medium", timeStyle: "short" });
+function runName(r) {
+  return `${fmtDate(r.date)} · ${r.commit}${r.dirty ? "*" : ""}${r.label ? " · " + r.label : ""}`;
+}
+
+function niceMax(v) {
+  if (v <= 0) return 1;
+  const p = Math.pow(10, Math.floor(Math.log10(v)));
+  for (const m of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (m * p >= v) return m * p;
+  return 10 * p;
+}
+
+// ---------- comparison ----------
+
+const VERDICT = {
+  better: { text: "mejora", icon: "▼", cls: "good" },
+  worse: { text: "empeora", icon: "▲", cls: "bad" },
+  same: { text: "sin cambio", icon: "≈", cls: "same" },
+  added: { text: "nuevo", icon: "＋", cls: "same" },
+};
+
+function compare(base, cur) {
+  const byKey = new Map((base ? base.results : []).map(r => [keyOf(r), r]));
+  return cur.results.map(c => {
+    const b = byKey.get(keyOf(c));
+    if (!b) return { cur: c, verdict: "added", change: 0, p: 1 };
+    const mb = median(b.ns), mc = median(c.ns);
+    const change = mb > 0 ? (mc - mb) / mb : 0;
+    const p = mannWhitneyP(b.ns, c.ns);
+    let verdict = "same";
+    if (p < ALPHA && Math.abs(change) >= THRESHOLD) verdict = change < 0 ? "better" : "worse";
+    return { base: b, cur: c, change, p, verdict };
+  });
+}
+
+// ---------- tooltip ----------
+
+const tip = document.getElementById("tip");
+function showTip(evtOrRect, build) {
+  tip.replaceChildren(...build());
+  tip.style.display = "block";
+  let x, y;
+  if (evtOrRect instanceof Event && "clientX" in evtOrRect) { x = evtOrRect.clientX; y = evtOrRect.clientY; }
+  else { const r = evtOrRect.getBoundingClientRect ? evtOrRect.getBoundingClientRect() : evtOrRect; x = r.left + r.width / 2; y = r.top; }
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  let left = x + 14, top = y - h - 10;
+  if (left + w > window.innerWidth - 8) left = x - w - 14;
+  if (top < 8) top = y + 16;
+  tip.style.left = Math.max(8, left) + "px";
+  tip.style.top = top + "px";
+}
+function hideTip() { tip.style.display = "none"; }
+
+// ---------- state & render ----------
+
+const app = document.getElementById("app");
+const state = { base: RUNS.length - 2, cur: RUNS.length - 1, pkg: "" };
+
+function render() {
+  hideTip();
+  if (!RUNS.length) {
+    document.getElementById("subtitle").textContent = "Todavía no hay datos.";
+    app.replaceChildren(el("div", { class: "card empty" },
+      el("h2", { text: "Sin ejecuciones guardadas" }),
+      el("p", { class: "sub" }, "Desde la raíz del repo, ejecuta ", el("code", { text: "go run ./bench" }),
+        " y vuelve a cargar esta página.")));
+    return;
+  }
+  const cur = RUNS[state.cur];
+  const base = state.base >= 0 ? RUNS[state.base] : null;
+  document.getElementById("subtitle").textContent =
+    `${RUNS.length} ejecuciones guardadas · última: ${runName(RUNS[RUNS.length - 1])} · ${RUNS[RUNS.length - 1].cpu}, ${RUNS[RUNS.length - 1].go}`;
+
+  const pkgs = [...new Set(RUNS.flatMap(r => r.results.map(x => x.pkg)))].sort();
+  const inPkg = r => !state.pkg || r.pkg === state.pkg;
+
+  app.replaceChildren(
+    renderFilters(pkgs),
+    ...renderNotices(base, cur),
+    ...renderComparison(base, cur, inPkg),
+    renderHistory(inPkg),
+    renderRuns(),
+  );
+}
+
+function renderFilters(pkgs) {
+  const runOptions = (selected, allowNone) => [
+    ...(allowNone ? [el("option", { value: "-1", text: "Ninguna" })] : []),
+    ...RUNS.map((r, i) => el("option", { value: String(i), text: runName(r), ...(i === selected ? { selected: "" } : {}) })).reverse(),
+  ];
+  const onChange = (k) => (e) => { state[k] = k === "pkg" ? e.target.value : +e.target.value; render(); };
+  return el("div", { class: "filters" },
+    el("label", {}, "Ejecución base", el("select", { onchange: onChange("base") }, runOptions(state.base, true))),
+    el("label", {}, "Comparar con", el("select", { onchange: onChange("cur") }, runOptions(state.cur, false))),
+    el("label", {}, "Paquete", el("select", { onchange: onChange("pkg") },
+      el("option", { value: "", text: "Todos" }),
+      pkgs.map(p => el("option", { value: p, text: pkgLabel(p), ...(p === state.pkg ? { selected: "" } : {}) })))),
+  );
+}
+
+function renderNotices(base, cur) {
+  const out = [];
+  if (base && (base.cpu !== cur.cpu || base.go !== cur.go || base.os !== cur.os || base.arch !== cur.arch)) {
+    out.push(el("p", { class: "notice" },
+      `La base se midió en otro entorno (${base.cpu}, ${base.go}) que la ejecución comparada (${cur.cpu}, ${cur.go}): las diferencias pueden deberse a eso.`));
+  }
+  if (cur.count < 5) {
+    out.push(el("p", { class: "notice" },
+      `La ejecución comparada tiene ${cur.count} muestras por benchmark: con menos de 5 la prueba no puede detectar cambios.`));
+  }
+  return out;
+}
+
+function renderComparison(base, cur, inPkg) {
+  const deltas = compare(base, cur).filter(d => inPkg(d.cur));
+  const count = v => deltas.filter(d => d.verdict === v).length;
+  const tile = (label, value, verdict) => el("div", { class: "tile" },
+    el("div", { class: "label" }, verdict ? el("span", { class: "icon " + VERDICT[verdict].cls, text: VERDICT[verdict].icon, "aria-hidden": "true" }) : null, label),
+    el("div", { class: "value num", text: String(value) }));
+
+  const kpis = el("div", { class: "kpis" },
+    tile("Benchmarks", deltas.length),
+    tile("Mejoran", base ? count("better") : "—", "better"),
+    tile("Empeoran", base ? count("worse") : "—", "worse"),
+    tile("Sin cambio significativo", base ? count("same") : "—", "same"),
+  );
+  if (!base) {
+    return [kpis, el("p", { class: "notice" }, "Elige una ejecución base para ver los cambios. Con una sola ejecución guardada solo se muestra el historial.")];
+  }
+
+  // Diverging bars, regressions first.
+  const compared = deltas.filter(d => d.verdict !== "added").sort((a, b) => b.change - a.change);
+  const maxAbs = Math.max(THRESHOLD * 2, ...compared.map(d => Math.abs(d.change)));
+  const rows = compared.map(d => {
+    const width = (Math.abs(d.change) / maxAbs) * 50;
+    const v = VERDICT[d.verdict];
+    const cls = "bar " + (d.change < 0 ? "neg" : "pos") + (d.verdict === "same" ? " same" : "");
+    const tipBuild = () => [
+      el("div", { class: "t-title", text: `${pkgLabel(d.cur.pkg)} · ${nameLabel(d.cur)}` }),
+      el("div", { class: "t-row" }, el("strong", { class: "num", text: fmtPct(d.change) }), el("span", { text: `${v.text} · p = ${d.p.toFixed(3)}` })),
+      el("div", { class: "num", text: `Base ${fmtNs(median(d.base.ns))} ${spread(d.base.ns)} → ahora ${fmtNs(median(d.cur.ns))} ${spread(d.cur.ns)}` }),
+      el("div", { class: "num", text: `${median(d.cur.allocs)} allocs/op · ${median(d.cur.bytes)} B/op` }),
+    ];
+    const row = el("div", {
+      class: "div-row", tabindex: "0",
+      "aria-label": `${pkgLabel(d.cur.pkg)} ${nameLabel(d.cur)}: ${fmtPct(d.change)}, ${v.text}`,
+      onpointermove: e => showTip(e, tipBuild), onpointerleave: hideTip,
+      onfocus: e => showTip(e.currentTarget, tipBuild), onblur: hideTip,
+    },
+      el("div", { class: "div-name" }, el("div", { class: "pkg", text: pkgLabel(d.cur.pkg) }), nameLabel(d.cur)),
+      el("div", { class: "track" }, el("div", { class: cls, style: `width:${width}%` })),
+      el("div", { class: "div-val" },
+        el("span", { class: "icon " + v.cls, text: v.icon, "aria-hidden": "true" }),
+        el("strong", { class: "num", text: fmtPct(d.change) }),
+        el("span", { class: "verdict", text: v.text })),
+    );
+    return row;
+  });
+  const added = deltas.filter(d => d.verdict === "added");
+
+  const bars = el("section", { class: "card" },
+    el("h2", { text: "Cambio frente a la base" }),
+    el("p", { class: "sub", text: `Mediana de ns/op. Cuenta como cambio si la prueba U de Mann-Whitney da p < ${ALPHA} y la diferencia supera el ${Math.round(THRESHOLD * 100)} %; si no, la barra queda en gris.` }),
+    el("div", { class: "div-head" }, el("span"), el("div", { class: "poles" }, el("span", { text: "← más rápido" }), el("span", { text: "más lento →" })), el("span")),
+    rows,
+    added.length ? el("p", { class: "sub", style: "margin-top:10px" }, `Nuevos, sin dato en la base: ${added.map(d => `${pkgLabel(d.cur.pkg)} · ${nameLabel(d.cur)}`).join(", ")}.`) : null,
+  );
+
+  const table = el("section", { class: "card" },
+    el("h2", { text: "Detalle" }),
+    el("p", { class: "sub", text: "Mediana y desviación máxima de las muestras de cada ejecución." }),
+    el("div", { class: "table-wrap" }, el("table", {},
+      el("thead", {}, el("tr", {},
+        el("th", { text: "Benchmark" }), el("th", { class: "r", text: "Base" }), el("th", { class: "r", text: "Ahora" }),
+        el("th", { class: "r", text: "Cambio" }), el("th", { class: "r", text: "p" }),
+        el("th", { class: "r", text: "B/op" }), el("th", { class: "r", text: "allocs/op" }))),
+      el("tbody", {}, deltas.map(d => {
+        const v = VERDICT[d.verdict];
+        const pair = (f) => {
+          const now = median(d.cur[f]);
+          if (!d.base) return String(now);
+          const before = median(d.base[f]);
+          return before === now ? String(now) : `${before} → ${now}`;
+        };
+        return el("tr", {},
+          el("td", {}, el("span", { class: "sub", text: pkgLabel(d.cur.pkg) + " · " }), nameLabel(d.cur)),
+          el("td", { class: "r num", text: d.base ? `${fmtNs(median(d.base.ns))} ${spread(d.base.ns)}` : "—" }),
+          el("td", { class: "r num", text: `${fmtNs(median(d.cur.ns))} ${spread(d.cur.ns)}` }),
+          el("td", { class: "r num" }, el("span", { class: "icon " + v.cls, text: v.icon, "aria-hidden": "true" }), " ",
+            d.base ? `${fmtPct(d.change)} ${v.text}` : v.text),
+          el("td", { class: "r num", text: d.base ? d.p.toFixed(3) : "—" }),
+          el("td", { class: "r num", text: pair("bytes") }),
+          el("td", { class: "r num", text: pair("allocs") }));
+      })))),
+  );
+  return [kpis, bars, table];
+}
+
+// Small multiples: median ns/op of each benchmark across every run, with the
+// min–max band of its samples.
+function renderHistory(inPkg) {
+  const series = new Map();
+  RUNS.forEach((run, i) => run.results.forEach(r => {
+    if (!inPkg(r)) return;
+    const k = keyOf(r);
+    if (!series.has(k)) series.set(k, { ref: r, points: [] });
+    series.get(k).points.push({ i, run, r, med: median(r.ns), min: Math.min(...r.ns), max: Math.max(...r.ns) });
+  }));
+  const byPkg = new Map();
+  for (const s of series.values()) {
+    if (!byPkg.has(s.ref.pkg)) byPkg.set(s.ref.pkg, []);
+    byPkg.get(s.ref.pkg).push(s);
+  }
+  const section = el("section", {},
+    el("h2", { class: "grid-title", text: "Historial" }),
+    el("p", { class: "sub", text: "Mediana de ns/op en cada ejecución; la franja va del mínimo al máximo de las muestras. El eje empieza en 0." }));
+  for (const [pkg, list] of [...byPkg.entries()].sort()) {
+    section.append(el("div", { class: "pkg-title", text: pkgLabel(pkg) }));
+    const grid = el("div", { class: "multiples" });
+    for (const s of list) grid.append(miniChart(s));
+    section.append(grid);
+  }
+  requestAnimationFrame(drawMinis);
+  return section;
+}
+
+const minis = [];
+function miniChart(s) {
+  const last = s.points[s.points.length - 1];
+  const prev = s.points.length > 1 ? s.points[s.points.length - 2] : null;
+  let delta = null;
+  if (prev) {
+    const change = (last.med - prev.med) / prev.med;
+    const p = mannWhitneyP(prev.r.ns, last.r.ns);
+    const verdict = p < ALPHA && Math.abs(change) >= THRESHOLD ? (change < 0 ? "better" : "worse") : "same";
+    delta = el("span", {}, el("span", { class: "icon " + VERDICT[verdict].cls, text: VERDICT[verdict].icon, "aria-hidden": "true" }),
+      ` ${fmtPct(change)} vs la anterior (${VERDICT[verdict].text})`);
+  }
+  const holder = el("div", { class: "plot" });
+  const card = el("div", { class: "mini" },
+    el("h3", { text: nameLabel(s.ref) }),
+    el("div", { class: "now" }, el("strong", { class: "num", text: fmtNs(last.med) }), delta),
+    holder);
+  minis.push({ holder, s });
+  return card;
+}
+
+function drawMinis() {
+  for (const { holder, s } of minis.splice(0)) drawMini(holder, s);
+}
+
+function drawMini(holder, s) {
+  const W = Math.max(240, holder.clientWidth), H = 132;
+  const m = { l: 52, r: 10, t: 8, b: 22 };
+  const iw = W - m.l - m.r, ih = H - m.t - m.b;
+  const n = RUNS.length;
+  const x = i => m.l + (n === 1 ? iw / 2 : (i / (n - 1)) * iw);
+  const top = niceMax(Math.max(...s.points.map(p => p.max)));
+  const y = v => m.t + ih - (v / top) * ih;
+
+  const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img",
+    "aria-label": `Historial de ${nameLabel(s.ref)}: última mediana ${fmtNs(s.points[s.points.length - 1].med)}` });
+  for (const f of [0, 0.5, 1]) {
+    const yy = y(top * f);
+    root.append(svg("line", { x1: m.l, x2: W - m.r, y1: yy, y2: yy, stroke: f === 0 ? "var(--axis)" : "var(--grid)", "stroke-width": 1 }));
+    const t = svg("text", { x: m.l - 6, y: yy + 4, "text-anchor": "end" });
+    t.textContent = fmtAxis(top * f);
+    root.append(t);
+  }
+  // Dates at both ends of the axis; with the hour when every run is from the same day.
+  const sameDay = fmtDate(RUNS[0].date, { dateStyle: "short" }) === fmtDate(RUNS[n - 1].date, { dateStyle: "short" });
+  const tickFmt = sameDay ? { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "short" };
+  const firstLabel = svg("text", { x: x(0), y: H - 4, "text-anchor": n === 1 ? "middle" : "start" });
+  firstLabel.textContent = fmtDate(RUNS[0].date, tickFmt);
+  root.append(firstLabel);
+  if (n > 1) {
+    const lastLabel = svg("text", { x: x(n - 1), y: H - 4, "text-anchor": "end" });
+    lastLabel.textContent = fmtDate(RUNS[n - 1].date, tickFmt);
+    root.append(lastLabel);
+  }
+
+  // Contiguous segments (a benchmark can be missing from some runs).
+  const segments = [];
+  for (const p of s.points) {
+    const seg = segments[segments.length - 1];
+    if (seg && seg[seg.length - 1].i === p.i - 1) seg.push(p); else segments.push([p]);
+  }
+  for (const seg of segments) {
+    if (seg.length > 1) {
+      const band = seg.map(p => `${x(p.i)},${y(p.max)}`).concat([...seg].reverse().map(p => `${x(p.i)},${y(p.min)}`));
+      root.append(svg("polygon", { points: band.join(" "), fill: "var(--series-1)", "fill-opacity": 0.1 }));
+      root.append(svg("polyline", { points: seg.map(p => `${x(p.i)},${y(p.med)}`).join(" "), fill: "none",
+        stroke: "var(--series-1)", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+    } else {
+      const p = seg[0];
+      root.append(svg("line", { x1: x(p.i), x2: x(p.i), y1: y(p.max), y2: y(p.min), stroke: "var(--series-1)", "stroke-opacity": 0.3, "stroke-width": 6, "stroke-linecap": "round" }));
+    }
+  }
+  const last = s.points[s.points.length - 1];
+  root.append(svg("circle", { cx: x(last.i), cy: y(last.med), r: 4, fill: "var(--series-1)", stroke: "var(--surface-1)", "stroke-width": 2 }));
+
+  // Crosshair + tooltip, snapping to the nearest run with data.
+  const cross = svg("line", { y1: m.t, y2: m.t + ih, stroke: "var(--axis)", "stroke-width": 1, visibility: "hidden" });
+  const dot = svg("circle", { r: 4, fill: "var(--series-1)", stroke: "var(--surface-1)", "stroke-width": 2, visibility: "hidden" });
+  const hit = svg("rect", { x: m.l - 8, y: 0, width: iw + 16, height: H, fill: "transparent" });
+  root.append(cross, dot, hit);
+  hit.addEventListener("pointermove", e => {
+    const box = root.getBoundingClientRect();
+    const px = (e.clientX - box.left) * (W / box.width);
+    let best = s.points[0];
+    for (const p of s.points) if (Math.abs(x(p.i) - px) < Math.abs(x(best.i) - px)) best = p;
+    cross.setAttribute("x1", x(best.i)); cross.setAttribute("x2", x(best.i)); cross.setAttribute("visibility", "visible");
+    dot.setAttribute("cx", x(best.i)); dot.setAttribute("cy", y(best.med)); dot.setAttribute("visibility", "visible");
+    showTip(e, () => [
+      el("div", { class: "t-title", text: runName(best.run) }),
+      el("div", { class: "t-row" }, el("span", { class: "key" }), el("strong", { class: "num", text: fmtNs(best.med) }), el("span", { text: "mediana" })),
+      el("div", { class: "num", text: `mín ${fmtNs(best.min)} · máx ${fmtNs(best.max)} · ${best.r.ns.length} muestras` }),
+      el("div", { class: "num", text: `${median(best.r.allocs)} allocs/op · ${median(best.r.bytes)} B/op` }),
+    ]);
+  });
+  hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); hideTip(); });
+  holder.replaceChildren(root);
+}
+
+function renderRuns() {
+  const runRows = [...RUNS].reverse().map(r => el("tr", {},
+    el("td", { text: fmtDate(r.date) }),
+    el("td", { class: "num", text: r.commit + (r.dirty ? " (con cambios)" : "") }),
+    el("td", { text: r.label || "" }),
+    el("td", { text: r.go }),
+    el("td", { text: r.cpu }),
+    el("td", { class: "num", text: `${r.count} × ${r.benchtime}` }),
+    el("td", { class: "num", text: String(r.results.length) })));
+  const runsTable = el("table", {},
+    el("thead", {}, el("tr", {}, ["Fecha", "Commit", "Nota", "Go", "CPU", "Muestras", "Benchmarks"].map(h => el("th", { text: h })))),
+    el("tbody", {}, runRows));
+
+  const recent = RUNS.slice(-8);
+  const refs = new Map(RUNS.flatMap(r => r.results.map(x => [keyOf(x), x])));
+  const shortDate = { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" };
+  const headRow = el("tr", {}, el("th", { text: "Benchmark" }),
+    recent.map(r => el("th", { class: "r", text: `${fmtDate(r.date, shortDate)} ${r.commit}` })));
+  const bodyRows = [...refs.keys()].map(k => el("tr", {},
+    el("td", { text: `${pkgLabel(refs.get(k).pkg)} · ${nameLabel(refs.get(k))}` }),
+    recent.map(r => {
+      const x = r.results.find(q => keyOf(q) === k);
+      return el("td", { class: "r num", text: x ? fmtNs(median(x.ns)) : "—" });
+    })));
+  const historyTable = el("table", {}, el("thead", {}, headRow), el("tbody", {}, bodyRows));
+
+  return el("div", {},
+    el("details", {}, el("summary", { text: `Ejecuciones guardadas (${RUNS.length})` }),
+      el("div", { class: "table-wrap" }, runsTable)),
+    el("details", {}, el("summary", { text: "Tabla del historial (mediana de ns/op, últimas 8 ejecuciones)" }),
+      el("div", { class: "table-wrap" }, historyTable)));
+}
+
+let resizeTimer;
+window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(render, 150); });
+render();
+</script>
+</body>
+</html>

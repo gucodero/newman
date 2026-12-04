@@ -39,6 +39,20 @@ func TestLazySingletonsAndFactories(t *testing.T) {
 	if database.Connections() != 1 {
 		t.Fatalf("connections = %d, want 1", database.Connections())
 	}
+	// order.Repository asks for the replica with //newman:inject.
+	if database.ReplicaConnections() != 1 {
+		t.Fatalf("replica connections = %d, want 1", database.ReplicaConnections())
+	}
+	replica := newman.MustResolveNamed[database.DB](c, "replica")
+	if replica == newman.MustResolve[database.DB](c) {
+		t.Error("the replica and the default database must be different instances")
+	}
+	if names := newman.Names[database.DB](c); len(names) != 1 || names[0] != "replica" {
+		t.Errorf("Names[database.DB] = %v", names)
+	}
+	if database.ReplicaConnections() != 1 {
+		t.Errorf("replica singleton rebuilt: %d connections", database.ReplicaConnections())
+	}
 
 	// Same-named constructors in different packages are distinct modules.
 	if newman.MustResolve[*user.Repository](c) == nil || newman.MustResolve[*order.Repository](c) == nil {

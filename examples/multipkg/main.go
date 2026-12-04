@@ -1,6 +1,7 @@
 // Command multipkg shows newman across several packages: interface modules,
 // constructors returning errors, name clashes between packages and with the
-// standard library, lazy singletons, factories and newman.Resolve.
+// standard library, lazy singletons, factories, two instances of the same
+// type (a default database and a "replica" one) and newman.Resolve.
 //
 // Regenerate the wiring with:
 //
@@ -46,4 +47,9 @@ func main() {
 	fmt.Println("users via Resolve:", db.Query("users"))
 	fmt.Println("same report instance:", r1 == r2, "- logger ids:", r1.Log.ID(), r2.Log.ID())
 	fmt.Println("db connections at the end:", database.Connections())
+
+	// Named modules: the replica is another database.DB, chosen by identifier.
+	replica := newman.MustResolveNamed[database.DB](c, "replica")
+	fmt.Println("named database.DB modules:", newman.Names[database.DB](c), "- orders via replica:", replica.Query("orders"))
+	fmt.Println("replica connections:", database.ReplicaConnections())
 }
