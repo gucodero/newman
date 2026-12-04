@@ -1,7 +1,8 @@
 // Command multipkg shows newman across several packages: interface modules,
 // constructors returning errors, name clashes between packages and with the
 // standard library, lazy singletons, factories, two instances of the same
-// type (a default database and a "replica" one) and newman.Resolve.
+// type (a default database and a "replica" one), a newman.Provider that gives
+// a singleton a new factory value per request, and newman.Resolve.
 //
 // Regenerate the wiring with:
 //

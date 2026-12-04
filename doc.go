@@ -49,6 +49,15 @@
 //
 // At run time, named modules are resolved with [ResolveNamed].
 //
+// # Providers
+//
+// A parameter of type [Provider][T] depends on T but receives a function that
+// resolves the module when called: a new value per call for a factory, the
+// same instance for a singleton. It lets a singleton create per-request values
+// without a container:
+//
+//	func NewHandlerSingleton(newReport newman.Provider[*Report]) *Handler
+//
 // # Generating
 //
 // Add a go:generate directive to the package that declares NewmanApplication:

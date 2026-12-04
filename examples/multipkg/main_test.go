@@ -3,6 +3,8 @@ package main
 import (
 	"errors"
 	nethttp "net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gucodero/newman"
@@ -66,6 +68,28 @@ func TestLazySingletonsAndFactories(t *testing.T) {
 	_ = newman.MustResolve[database.DB](c)
 	if database.Connections() != 1 {
 		t.Errorf("singleton rebuilt: %d connections", database.Connections())
+	}
+}
+
+// TestProvider checks that the singleton handler gets a new report, with a
+// new logger, on every request through its newman.Provider.
+func TestProvider(t *testing.T) {
+	err := runApp(func(srv *nethttp.Server, _ *service.Report) error {
+		get := func() string {
+			rec := httptest.NewRecorder()
+			srv.Handler.ServeHTTP(rec, httptest.NewRequest(nethttp.MethodGet, "/", nil))
+			if rec.Code != nethttp.StatusOK || !strings.HasPrefix(rec.Body.String(), "users: [ada grace]") {
+				t.Errorf("GET / -> %d %q", rec.Code, rec.Body.String())
+			}
+			return rec.Body.String()
+		}
+		if a, b := get(), get(); a == b {
+			t.Errorf("two requests used the same report: %q", a)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 

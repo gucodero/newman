@@ -5,10 +5,21 @@
 //
 //   - newmanModules: one method per module. Singleton modules are cached in a
 //     newman.Lazy field and built on first use; factory modules call their
-//     constructor on every resolution.
-//   - newmanInstance: a sync.OnceValue that creates the modules and registers
-//     each of them in a *newman.Container the first time it is needed, with
-//     newman.Bind or, for modules marked with //newman:named, newman.BindNamed.
+//     constructor on every resolution, with the constructors of their factory
+//     dependencies written inline (see inlineBudget).
+//   - newmanInstance: a package variable with every module. Its zero value is
+//     ready to use, so runApp neither allocates nor synchronizes anything
+//     before resolving its parameters.
+//   - (*newmanModules).setup: creates the *newman.Container on the first call
+//     of newmanContainer, with newman.NewLazyContainer, so nothing is
+//     registered until its first lookup. runApp never looks anything up.
+//   - (*newmanModules).register: registers each module in the container, with
+//     newman.Bind or, for modules marked with //newman:named,
+//     newman.BindNamed. The container calls it before its first lookup.
+//
+// setup and register are methods, so they add no identifier to the package;
+// module methods always end in Singleton or Factory or start with build, so
+// they cannot clash with them.
 //   - newmanContainer(): the container, for newman.Resolve[T].
 //   - runApp(app): resolves the parameters of NewmanApplication by calling the
 //     typed module methods directly (no reflection) and invokes app.
@@ -52,6 +63,7 @@ type generator struct {
 	imports *importSet
 	modules map[*analysis.Provider]*module
 	order   []*module
+	sizes   map[*analysis.Provider]int // memo of inlineSize
 	buf     bytes.Buffer
 }
 
@@ -62,6 +74,7 @@ func Generate(g *depgraph.Graph, out *types.Package) ([]byte, error) {
 		out:     out,
 		imports: newImportSet(out),
 		modules: make(map[*analysis.Provider]*module),
+		sizes:   make(map[*analysis.Provider]int),
 	}
 	gen.nameModules()
 
@@ -97,7 +110,7 @@ func (gen *generator) printf(format string, args ...any) {
 // constructor name: NewUserRepositorySingleton -> userRepositorySingleton.
 // Clashes are resolved by prefixing the package name, then by a number.
 func (gen *generator) nameModules() {
-	used := map[string]bool{"container": true}
+	used := map[string]bool{"container": true, "containerOnce": true, "setup": true, "register": true}
 	for _, id := range analysis.GeneratedIdents {
 		used[id] = true
 	}
@@ -155,21 +168,32 @@ func (gen *generator) writeModulesType() {
 	gen.printf("// modules are cached in lazily initialized slots; factory modules are\n")
 	gen.printf("// rebuilt on every resolution.\n")
 	gen.printf("type newmanModules struct {\n")
-	gen.printf("container *%s.Container\n", nm)
 	for _, m := range gen.order {
 		if m.field != "" {
 			gen.printf("%s %s.Lazy[%s]\n", m.field, nm, gen.typ(m.p.Type))
 		}
 	}
+	// After the module types, so that a package of the graph named sync
+	// keeps its name, as before the container was created lazily.
+	gen.printf("containerOnce %s.Once\n", gen.imports.name("sync", "sync"))
+	gen.printf("container *%s.Container\n", nm)
 	gen.printf("}\n\n")
 }
 
 func (gen *generator) writeInstance() {
 	nm := gen.newman()
-	gen.printf("// newmanInstance creates the modules and registers them in the container\n")
-	gen.printf("// the first time it is called. Registering a module does not build it.\n")
-	gen.printf("var newmanInstance = %s.OnceValue(func() *newmanModules {\n", gen.imports.name("sync", "sync"))
-	gen.printf("m := &newmanModules{container: %s.NewContainer()}\n", nm)
+	gen.printf("// newmanInstance holds every module. Its zero value is ready to use:\n")
+	gen.printf("// singletons are built on first use.\n")
+	gen.printf("var newmanInstance newmanModules\n\n")
+	gen.printf("// setup returns the container, creating it on the first call. register\n")
+	gen.printf("// fills it before its first lookup, so code that never resolves by type\n")
+	gen.printf("// never registers anything.\n")
+	gen.printf("func (m *newmanModules) setup() *%s.Container {\n", nm)
+	gen.printf("m.containerOnce.Do(func() { m.container = %s.NewLazyContainer(m.register) })\n", nm)
+	gen.printf("return m.container\n}\n\n")
+	gen.printf("// register registers every module in m.container, which calls it before\n")
+	gen.printf("// its first lookup. Registering a module does not build it.\n")
+	gen.printf("func (m *newmanModules) register(*%s.Container) {\n", nm)
 	for _, m := range gen.order {
 		scope := "ScopeFactory"
 		if m.p.Scope == newman.ScopeSingleton {
@@ -181,15 +205,15 @@ func (gen *generator) writeInstance() {
 			gen.printf("%s.Bind[%s](m.container, %s.%s, m.%s)\n", nm, gen.typ(m.p.Type), nm, scope, m.method)
 		}
 	}
-	gen.printf("return m\n})\n\n")
+	gen.printf("}\n\n")
 }
 
 func (gen *generator) writeContainer() {
-	gen.printf("// newmanContainer returns the container in which every module is\n")
-	gen.printf("// registered, for use with newman.Resolve. It is created lazily on the\n")
-	gen.printf("// first call and modules are only built when resolved.\n")
+	gen.printf("// newmanContainer returns the container with every module, for use with\n")
+	gen.printf("// newman.Resolve. The modules are registered on its first lookup and\n")
+	gen.printf("// only built when resolved.\n")
 	gen.printf("func newmanContainer() *%s.Container {\n", gen.newman())
-	gen.printf("return newmanInstance().container\n}\n\n")
+	gen.printf("return newmanInstance.setup()\n}\n\n")
 }
 
 func (gen *generator) writeRunApp() {
@@ -213,9 +237,13 @@ func (gen *generator) writeRunApp() {
 	gen.printf(".\n")
 	gen.printf("func runApp(app func(%s)%s) error {\n", strings.Join(params, ", "), result)
 	if len(app.Params) > 0 {
-		gen.printf("m := newmanInstance()\n")
+		gen.printf("m := &newmanInstance\n")
 	}
 	for i, dep := range gen.g.AppDeps {
+		if app.Deferred[i] {
+			args[i] = "m." + gen.modules[dep].method
+			continue
+		}
 		gen.printf("%s, err := m.%s()\n", args[i], gen.modules[dep].method)
 		gen.printf("if err != nil {\nreturn err\n}\n")
 	}
@@ -242,12 +270,13 @@ func (gen *generator) writeModule(m *module) {
 		body = m.build
 	}
 	gen.printf("func (m *newmanModules) %s() (out %s, err error) {\n", body, t)
-	args := make([]string, len(p.Params))
-	for i, dep := range gen.g.Deps[p] {
-		args[i] = "p" + strconv.Itoa(i)
-		gen.printf("%s, err := m.%s()\n", args[i], gen.modules[dep].method)
-		gen.printf("if err != nil {\nreturn out, err\n}\n")
+	// Factories inline the constructors of their factory dependencies; a
+	// singleton is only built once, so its build method just calls methods.
+	b := &bodyWriter{gen: gen, singletons: make(map[*analysis.Provider]string)}
+	if m.field == "" {
+		b.budget = inlineBudget
 	}
+	args := b.args(p, false)
 	call := fmt.Sprintf("%s(%s)", gen.funcRef(p.Func), strings.Join(args, ", "))
 	if p.ReturnsError {
 		gen.printf("if out, err = %s; err != nil {\n", call)
@@ -256,6 +285,108 @@ func (gen *generator) writeModule(m *module) {
 	} else {
 		gen.printf("return %s, nil\n}\n\n", call)
 	}
+}
+
+// inlineBudget is the most constructor calls of factory dependencies that a
+// factory method writes inline; past it, it calls their methods. Inlining
+// saves a call and the repeated reads of the singletons per dependency, and
+// the budget bounds the code when many factories share their dependencies.
+const inlineBudget = 16
+
+// bodyWriter writes the statements that obtain the dependencies of a module
+// method, each into a local p0, p1, ...
+type bodyWriter struct {
+	gen    *generator
+	locals int
+	// singletons maps a singleton to the local that holds it: it is read the
+	// first time it is needed, in the same order as without inlining, and
+	// reused after that, so constructors run in the same order.
+	singletons map[*analysis.Provider]string
+	// budget is how many more constructor calls can be inlined.
+	budget int
+}
+
+func (b *bodyWriter) local() string {
+	v := "p" + strconv.Itoa(b.locals)
+	b.locals++
+	return v
+}
+
+// value writes the code that obtains a value of dep and returns the local
+// that holds it. accounted is true inside an inlined subtree, whose size was
+// already taken from the budget.
+func (b *bodyWriter) value(dep *analysis.Provider, accounted bool) string {
+	gen := b.gen
+	if dep.Scope == newman.ScopeSingleton {
+		if v, ok := b.singletons[dep]; ok {
+			return v
+		}
+		v := b.call(dep)
+		b.singletons[dep] = v
+		return v
+	}
+	if !accounted {
+		size := gen.inlineSize(dep)
+		if size > b.budget {
+			return b.call(dep)
+		}
+		b.budget -= size
+	}
+	args := b.args(dep, true)
+	call := fmt.Sprintf("%s(%s)", gen.funcRef(dep.Func), strings.Join(args, ", "))
+	v := b.local()
+	if dep.ReturnsError {
+		gen.printf("%s, err := %s\n", v, call)
+		gen.printf("if err != nil {\nreturn out, &%s.BuildError{Constructor: %q, Err: err}\n}\n", gen.newman(), dep.Name())
+	} else {
+		gen.printf("%s := %s\n", v, call)
+	}
+	return v
+}
+
+// args writes the code that obtains the arguments of p's constructor and
+// returns them. A newman.Provider parameter receives the method of its module,
+// which resolves it when called.
+func (b *bodyWriter) args(p *analysis.Provider, accounted bool) []string {
+	args := make([]string, len(p.Params))
+	for i, d := range b.gen.g.Deps[p] {
+		if p.Deferred[i] {
+			args[i] = "m." + b.gen.modules[d].method
+			continue
+		}
+		args[i] = b.value(d, accounted)
+	}
+	return args
+}
+
+// call writes a call to the method of dep.
+func (b *bodyWriter) call(dep *analysis.Provider) string {
+	v := b.local()
+	b.gen.printf("%s, err := m.%s()\n", v, b.gen.modules[dep].method)
+	b.gen.printf("if err != nil {\nreturn out, err\n}\n")
+	return v
+}
+
+// inlineSize is how many constructor calls inlining factory p writes: its
+// own plus those of its factory dependencies, recursively. It saturates just
+// past inlineBudget, since a factory used along many paths could otherwise
+// count an exponential number of calls.
+func (gen *generator) inlineSize(p *analysis.Provider) int {
+	if n, ok := gen.sizes[p]; ok {
+		return n
+	}
+	n := 1
+	for i, d := range gen.g.Deps[p] {
+		if d.Scope != newman.ScopeSingleton && !p.Deferred[i] {
+			n += gen.inlineSize(d)
+		}
+		if n > inlineBudget {
+			n = inlineBudget + 1
+			break
+		}
+	}
+	gen.sizes[p] = n
+	return n
 }
 
 // importSet assigns collision-free names to the packages referenced by the

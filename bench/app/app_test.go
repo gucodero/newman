@@ -32,6 +32,12 @@ func TestWiring(t *testing.T) {
 	if h.orders.repo != newman.MustResolve[*OrderRepository](newmanContainer()) {
 		t.Error("Resolve and runApp must share singletons")
 	}
+	s := newman.MustResolve[*Server](newmanContainer())
+	a, _ := s.Handle()
+	b, _ := s.Handle()
+	if a == b || a.users.repo != b.users.repo || a.users.repo != h.users.repo {
+		t.Error("the provider must build a new handler per call, with the shared singletons")
+	}
 }
 
 // handwritten wires the same graph by hand, the baseline for the generated code.
@@ -97,12 +103,23 @@ func BenchmarkHandwritten(b *testing.B) {
 }
 
 // BenchmarkColdStart builds the whole graph from scratch, singletons included,
-// as the first request after start-up does.
+// as the first runApp of a process does.
 func BenchmarkColdStart(b *testing.B) {
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		m := &newmanModules{}
-		h, _ := m.handlerFactory()
+		resetModules()
+		h, _ := newmanInstance.handlerFactory()
+		benchSink = h
+	}
+}
+
+// BenchmarkColdResolve is BenchmarkColdStart through the container: the first
+// newman.Resolve of a process, which also registers every module.
+func BenchmarkColdResolve(b *testing.B) {
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		resetModules()
+		h, _ := newman.Resolve[*Handler](newmanContainer())
 		benchSink = h
 	}
 }
@@ -134,6 +151,18 @@ func BenchmarkResolveSingletonParallel(b *testing.B) {
 		}
 		_ = v
 	})
+}
+
+// BenchmarkProvider builds the handler of a request through the
+// newman.Provider of a singleton, as a server does per request.
+func BenchmarkProvider(b *testing.B) {
+	s := newman.MustResolve[*Server](newmanContainer())
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		h, _ := s.Handle()
+		benchSink = h
+	}
 }
 
 // BenchmarkResolveHandler resolves the handler factory from the generated

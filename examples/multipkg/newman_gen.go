@@ -22,44 +22,55 @@ import (
 // modules are cached in lazily initialized slots; factory modules are
 // rebuilt on every resolution.
 type newmanModules struct {
-	container                    *newman.Container
 	configSingletonLazy          newman.Lazy[*config.Config]
 	dbSingletonLazy              newman.Lazy[database.DB]
-	userRepositorySingletonLazy  newman.Lazy[*user.Repository]
 	replicaDBSingletonLazy       newman.Lazy[database.DB]
-	handlerSingletonLazy         newman.Lazy[*http.Handler]
+	userRepositorySingletonLazy  newman.Lazy[*user.Repository]
 	orderRepositorySingletonLazy newman.Lazy[*order.Repository]
+	handlerSingletonLazy         newman.Lazy[*http.Handler]
 	serverSingletonLazy          newman.Lazy[*http2.Server]
+	containerOnce                sync.Once
+	container                    *newman.Container
 }
 
-// newmanInstance creates the modules and registers them in the container
-// the first time it is called. Registering a module does not build it.
-var newmanInstance = sync.OnceValue(func() *newmanModules {
-	m := &newmanModules{container: newman.NewContainer()}
+// newmanInstance holds every module. Its zero value is ready to use:
+// singletons are built on first use.
+var newmanInstance newmanModules
+
+// setup returns the container, creating it on the first call. register
+// fills it before its first lookup, so code that never resolves by type
+// never registers anything.
+func (m *newmanModules) setup() *newman.Container {
+	m.containerOnce.Do(func() { m.container = newman.NewLazyContainer(m.register) })
+	return m.container
+}
+
+// register registers every module in m.container, which calls it before
+// its first lookup. Registering a module does not build it.
+func (m *newmanModules) register(*newman.Container) {
 	newman.Bind[*config.Config](m.container, newman.ScopeSingleton, m.configSingleton)
 	newman.Bind[database.DB](m.container, newman.ScopeSingleton, m.dbSingleton)
-	newman.Bind[*user.Repository](m.container, newman.ScopeSingleton, m.userRepositorySingleton)
 	newman.BindNamed[database.DB](m.container, "replica", newman.ScopeSingleton, m.replicaDBSingleton)
-	newman.Bind[*http.Handler](m.container, newman.ScopeSingleton, m.handlerSingleton)
+	newman.Bind[*user.Repository](m.container, newman.ScopeSingleton, m.userRepositorySingleton)
 	newman.Bind[*order.Repository](m.container, newman.ScopeSingleton, m.orderRepositorySingleton)
 	newman.Bind[*logging.Logger](m.container, newman.ScopeFactory, m.loggerFactory)
-	newman.Bind[*http2.Server](m.container, newman.ScopeSingleton, m.serverSingleton)
 	newman.Bind[*service.Report](m.container, newman.ScopeFactory, m.reportFactory)
-	return m
-})
+	newman.Bind[*http.Handler](m.container, newman.ScopeSingleton, m.handlerSingleton)
+	newman.Bind[*http2.Server](m.container, newman.ScopeSingleton, m.serverSingleton)
+}
 
-// newmanContainer returns the container in which every module is
-// registered, for use with newman.Resolve. It is created lazily on the
-// first call and modules are only built when resolved.
+// newmanContainer returns the container with every module, for use with
+// newman.Resolve. The modules are registered on its first lookup and
+// only built when resolved.
 func newmanContainer() *newman.Container {
-	return newmanInstance().container
+	return newmanInstance.setup()
 }
 
 // runApp resolves the parameters of NewmanApplication without reflection and
 // calls app with them. Singletons are built lazily on first use. It
 // returns the first construction error or the error returned by app.
 func runApp(app func(*http2.Server, *service.Report) error) error {
-	m := newmanInstance()
+	m := &newmanInstance
 	p0, err := m.serverSingleton()
 	if err != nil {
 		return err
@@ -101,20 +112,6 @@ func (m *newmanModules) buildDbSingleton() (out database.DB, err error) {
 	return out, nil
 }
 
-// userRepositorySingleton provides *user.Repository (singleton) using user.NewRepositorySingleton.
-func (m *newmanModules) userRepositorySingleton() (*user.Repository, error) {
-	return m.userRepositorySingletonLazy.Get(m.buildUserRepositorySingleton)
-}
-
-// buildUserRepositorySingleton calls user.NewRepositorySingleton. It runs at most once successfully.
-func (m *newmanModules) buildUserRepositorySingleton() (out *user.Repository, err error) {
-	p0, err := m.dbSingleton()
-	if err != nil {
-		return out, err
-	}
-	return user.NewRepositorySingleton(p0), nil
-}
-
 // replicaDBSingleton provides database.DB named "replica" (singleton) using database.NewReplicaDBSingleton.
 func (m *newmanModules) replicaDBSingleton() (database.DB, error) {
 	return m.replicaDBSingletonLazy.Get(m.buildReplicaDBSingleton)
@@ -132,18 +129,18 @@ func (m *newmanModules) buildReplicaDBSingleton() (out database.DB, err error) {
 	return out, nil
 }
 
-// handlerSingleton provides *http.Handler (singleton) using http.NewHandlerSingleton.
-func (m *newmanModules) handlerSingleton() (*http.Handler, error) {
-	return m.handlerSingletonLazy.Get(m.buildHandlerSingleton)
+// userRepositorySingleton provides *user.Repository (singleton) using user.NewRepositorySingleton.
+func (m *newmanModules) userRepositorySingleton() (*user.Repository, error) {
+	return m.userRepositorySingletonLazy.Get(m.buildUserRepositorySingleton)
 }
 
-// buildHandlerSingleton calls http.NewHandlerSingleton. It runs at most once successfully.
-func (m *newmanModules) buildHandlerSingleton() (out *http.Handler, err error) {
-	p0, err := m.userRepositorySingleton()
+// buildUserRepositorySingleton calls user.NewRepositorySingleton. It runs at most once successfully.
+func (m *newmanModules) buildUserRepositorySingleton() (out *user.Repository, err error) {
+	p0, err := m.dbSingleton()
 	if err != nil {
 		return out, err
 	}
-	return http.NewHandlerSingleton(p0), nil
+	return user.NewRepositorySingleton(p0), nil
 }
 
 // orderRepositorySingleton provides *order.Repository (singleton) using order.NewRepositorySingleton.
@@ -165,6 +162,34 @@ func (m *newmanModules) loggerFactory() (out *logging.Logger, err error) {
 	return logging.NewLoggerFactory(), nil
 }
 
+// reportFactory provides *service.Report (factory) using service.NewReportFactory.
+func (m *newmanModules) reportFactory() (out *service.Report, err error) {
+	p0, err := m.userRepositorySingleton()
+	if err != nil {
+		return out, err
+	}
+	p1, err := m.orderRepositorySingleton()
+	if err != nil {
+		return out, err
+	}
+	p2 := logging.NewLoggerFactory()
+	return service.NewReportFactory(p0, p1, p2), nil
+}
+
+// handlerSingleton provides *http.Handler (singleton) using http.NewHandlerSingleton.
+func (m *newmanModules) handlerSingleton() (*http.Handler, error) {
+	return m.handlerSingletonLazy.Get(m.buildHandlerSingleton)
+}
+
+// buildHandlerSingleton calls http.NewHandlerSingleton. It runs at most once successfully.
+func (m *newmanModules) buildHandlerSingleton() (out *http.Handler, err error) {
+	p0, err := m.userRepositorySingleton()
+	if err != nil {
+		return out, err
+	}
+	return http.NewHandlerSingleton(p0, m.reportFactory), nil
+}
+
 // serverSingleton provides *http2.Server (singleton) using http.NewServerSingleton.
 func (m *newmanModules) serverSingleton() (*http2.Server, error) {
 	return m.serverSingletonLazy.Get(m.buildServerSingleton)
@@ -181,21 +206,4 @@ func (m *newmanModules) buildServerSingleton() (out *http2.Server, err error) {
 		return out, err
 	}
 	return http.NewServerSingleton(p0, p1), nil
-}
-
-// reportFactory provides *service.Report (factory) using service.NewReportFactory.
-func (m *newmanModules) reportFactory() (out *service.Report, err error) {
-	p0, err := m.userRepositorySingleton()
-	if err != nil {
-		return out, err
-	}
-	p1, err := m.orderRepositorySingleton()
-	if err != nil {
-		return out, err
-	}
-	p2, err := m.loggerFactory()
-	if err != nil {
-		return out, err
-	}
-	return service.NewReportFactory(p0, p1, p2), nil
 }

@@ -81,9 +81,10 @@ type namedKey struct {
 // [BindNamed], [RegisterFactoryNamed] or [RegisterSingletonNamed] and
 // resolved with [ResolveNamed].
 //
-// Generated code creates and fills a Container automatically (see the
-// newmanContainer function in newman_gen.go), but a Container can also be
-// used by hand.
+// Generated code creates a Container automatically (see the newmanContainer
+// function in newman_gen.go) with [NewLazyContainer], so its modules are only
+// registered before its first lookup; a program that never resolves by type
+// never pays for it. A Container can also be used by hand.
 //
 // A Container is safe for concurrent use. Lookups ([Resolve], [ResolveNamed],
 // [Has], [ScopeOf], ...) take no lock once registration is over: they read an
@@ -96,6 +97,10 @@ type Container struct {
 	// Registering clears it and the next lookup rebuilds it, so registering
 	// n modules costs O(n) and not O(n²).
 	snapshot atomic.Pointer[registry]
+	// load, set by NewLazyContainer, registers the modules before the first
+	// lookup; loadOnce makes it run once.
+	load     func(*Container)
+	loadOnce sync.Once
 }
 
 // registry is an immutable snapshot of a Container's modules.
@@ -107,6 +112,21 @@ type registry struct {
 // NewContainer returns an empty Container.
 func NewContainer() *Container {
 	return &Container{bindings: make(map[reflect.Type]binding)}
+}
+
+// NewLazyContainer returns a Container whose modules are registered by load,
+// which runs once, right before the first lookup ([Resolve], [ResolveNamed],
+// [Has], [Names], [Container.Types], ...). Until then the Container costs
+// one allocation; if nothing is ever looked up, load never runs. Generated
+// code uses it.
+//
+// load registers modules with [Bind] and the other registration functions.
+// It must not look anything up in the Container: that would wait for load
+// itself. Modules registered by hand before the first lookup are kept, and
+// load panics if it registers one of them again. If load panics, the panic
+// reaches the lookup that triggered it and load does not run again.
+func NewLazyContainer(load func(c *Container)) *Container {
+	return &Container{bindings: make(map[reflect.Type]binding), load: load}
 }
 
 // Types returns the types that have at least one module, default or named,
@@ -197,7 +217,11 @@ func (c *Container) view() *registry {
 }
 
 // rebuildSnapshot is the slow path of view, kept apart so view is inlined.
+// It runs the lazy load first, outside mu because load registers modules.
 func (c *Container) rebuildSnapshot() *registry {
+	if c.load != nil {
+		c.loadOnce.Do(func() { c.load(c) })
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if r := c.snapshot.Load(); r != nil {

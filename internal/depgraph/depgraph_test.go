@@ -118,7 +118,42 @@ func TestCaptiveDependencyWarning(t *testing.T) {
 	}
 	w := diags.Warnings()
 	if len(w) != 1 || !strings.Contains(w[0].Message, "singleton main.NewCacheSingleton depends on factory main.NewRequestFactory") {
-		t.Errorf("warnings = %v", w)
+		t.Fatalf("warnings = %v", w)
+	}
+	if !strings.Contains(strings.Join(w[0].Details, "\n"), "newman.Provider[*main.Request]") {
+		t.Errorf("the warning must suggest newman.Provider: %v", w[0].Details)
+	}
+}
+
+// TestProviders checks that a newman.Provider[T] parameter depends on T, with
+// a dashed edge, and that a singleton receiving a provider of a factory is not
+// a captive dependency.
+func TestProviders(t *testing.T) {
+	g, diags := build(t, "providers")
+	if g == nil {
+		t.Fatalf("Build failed:\n%s", diags)
+	}
+	if w := diags.Warnings(); len(w) != 0 {
+		t.Errorf("providers must not be captive dependencies: %v", w)
+	}
+	for p, deps := range g.Deps {
+		if p.Func.Name() != "NewServerSingleton" {
+			continue
+		}
+		var got []string
+		for _, d := range deps {
+			got = append(got, d.Name())
+		}
+		if want := "main.NewRequestFactory main.NewAdminRequestFactory main.NewConfigSingleton"; strings.Join(got, " ") != want {
+			t.Errorf("NewServerSingleton deps = %v, want %s", got, want)
+		}
+	}
+	var buf bytes.Buffer
+	if err := g.WriteDOT(&buf); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(buf.String(), "style=\"dashed\"") {
+		t.Errorf("provider edges must be dashed in DOT:\n%s", buf.String())
 	}
 }
 
