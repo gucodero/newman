@@ -11,17 +11,31 @@ import (
 // The zero value is ready to use. A Lazy must not be copied after first use.
 //
 // Unlike [sync.Once], a failed build is not cached: if the build function
-// returns an error (or panics), the next call to [Lazy.Get] tries again. This
+// returns an error (or panics), a later call to [Lazy.Get] tries again. This
 // lets transient failures, such as an unreachable database, recover.
+//
+// Callers that were already waiting for a build that fails receive that
+// build's error instead of retrying one after another, so a slow failure
+// (say, a connection timeout) under concurrent load costs one timeout, not
+// one per waiting caller.
 type Lazy[T any] struct {
-	mu    sync.Mutex
-	done  atomic.Bool
-	value T
+	done atomic.Bool
+	// failures counts failed builds. A caller reads it before waiting for
+	// the lock; if it changed meanwhile, a build failed while the caller was
+	// waiting and the caller returns that build's error.
+	failures atomic.Uint64
+	mu       sync.Mutex
+	value    T
+	err      error // error of the last failed build, guarded by mu
 }
 
 // Get returns the cached value, calling build to create it if this is the
-// first successful call. Concurrent callers block until the first build
-// finishes, so build runs at most once successfully.
+// first successful call. Concurrent callers block until the build in
+// progress finishes: they share its value or, if it fails, its error. build
+// runs at most once successfully.
+//
+// Once the value is built, Get is a single atomic load with no lock and no
+// deferred call.
 //
 // build must not call Get on the same Lazy, directly or indirectly; doing so
 // deadlocks. Generated code can never do this because newman rejects
@@ -30,17 +44,31 @@ func (l *Lazy[T]) Get(build func() (T, error)) (T, error) {
 	if l.done.Load() {
 		return l.value, nil
 	}
+	return l.getSlow(build)
+}
+
+// getSlow builds the value. It is kept apart so the fast path of Get does not
+// pay for the lock and the deferred unlock.
+func (l *Lazy[T]) getSlow(build func() (T, error)) (T, error) {
+	seen := l.failures.Load()
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.done.Load() {
 		return l.value, nil
 	}
+	if l.failures.Load() != seen {
+		// A build failed while this caller was waiting: share its error.
+		var zero T
+		return zero, l.err
+	}
 	v, err := build()
 	if err != nil {
+		l.err = err
+		l.failures.Add(1)
 		var zero T
 		return zero, err
 	}
-	l.value = v
+	l.value, l.err = v, nil
 	l.done.Store(true)
 	return v, nil
 }

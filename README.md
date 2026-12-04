@@ -144,8 +144,8 @@ Detalles:
 |---|---|---|
 | Instancias | Una nueva en cada resolución | Una para todo el proceso |
 | Cuándo se construye | Cada vez que se resuelve | En la primera resolución (**lazy**) |
-| Concurrencia | — | Thread-safe: construcciones concurrentes esperan a la primera |
-| Si el constructor falla | Se devuelve el error | Se devuelve el error y **no se cachea**: el siguiente intento reintenta |
+| Concurrencia | — | Thread-safe: construcciones concurrentes esperan a la primera; ya construido, leerlo no toma ningún lock |
+| Si el constructor falla | Se devuelve el error | Se devuelve el error y **no se cachea**: el siguiente intento reintenta. Las llamadas que estaban esperando esa construcción reciben el mismo error en vez de reintentar una tras otra |
 
 Nada se construye al arrancar: crear el container sólo registra los módulos.
 Un singleton que depende de una factory recibe **una** instancia de esa factory
@@ -199,7 +199,9 @@ newman.ScopeOf[*service.Report](c)             // newman.ScopeFactory, true
 `Resolve` usa reflection **sólo** para buscar el tipo en el mapa
 (`reflect.TypeFor[T]()`); el proveedor se invoca como función tipada
 `func() (T, error)`. Los módulos resueltos por `Resolve` y por `runApp` son los
-mismos: un singleton es la misma instancia por ambos caminos.
+mismos: un singleton es la misma instancia por ambos caminos. Después de crear
+el container, las búsquedas no toman ningún lock, así que escalan con los
+núcleos.
 
 Si el tipo no está registrado, el error envuelve `newman.ErrNotRegistered`:
 

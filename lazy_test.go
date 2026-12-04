@@ -5,6 +5,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/gucodero/newman"
 )
@@ -72,5 +73,56 @@ func TestLazyRecoversFromPanic(t *testing.T) {
 	v, err := l.Get(func() (int, error) { return 7, nil })
 	if err != nil || v != 7 {
 		t.Fatalf("Get after panic = %d, %v", v, err)
+	}
+}
+
+// TestLazyWaitersShareFailure checks that callers waiting for a build that
+// fails get its error instead of retrying one after another, and that a later
+// call retries.
+func TestLazyWaitersShareFailure(t *testing.T) {
+	const waiters = 20
+	var l newman.Lazy[int]
+	var builds atomic.Int32
+	started := make(chan struct{})
+	release := make(chan struct{})
+	errDown := errors.New("db down")
+	failing := func() (int, error) {
+		if builds.Add(1) == 1 {
+			close(started)
+			<-release // hold the lock until every waiter is queued
+		}
+		return 0, errDown
+	}
+
+	var wg sync.WaitGroup
+	errs := make(chan error, waiters)
+	wg.Add(1)
+	go func() { defer wg.Done(); _, err := l.Get(failing); errs <- err }()
+	<-started
+	for i := 1; i < waiters; i++ {
+		wg.Add(1)
+		go func() { defer wg.Done(); _, err := l.Get(failing); errs <- err }()
+	}
+	time.Sleep(50 * time.Millisecond) // let the waiters block on the lock
+	close(release)
+	wg.Wait()
+	close(errs)
+
+	for err := range errs {
+		if !errors.Is(err, errDown) {
+			t.Fatalf("err = %v, want %v", err, errDown)
+		}
+	}
+	if n := builds.Load(); n != 1 {
+		t.Errorf("build ran %d times for %d concurrent callers, want 1", n, waiters)
+	}
+
+	// The failure is not cached: the next call builds again.
+	v, err := l.Get(func() (int, error) { builds.Add(1); return 42, nil })
+	if err != nil || v != 42 || builds.Load() != 2 {
+		t.Fatalf("retry after failure: v=%d err=%v builds=%d", v, err, builds.Load())
+	}
+	if !l.Built() {
+		t.Error("Built() = false after a successful build")
 	}
 }

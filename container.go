@@ -3,9 +3,11 @@ package newman
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"sort"
 	"sync"
+	"sync/atomic"
 )
 
 // Scope describes the lifetime of the values produced by a module.
@@ -71,9 +73,20 @@ type binding struct {
 // newmanContainer function in newman_gen.go), but a Container can also be
 // used by hand with [RegisterFactory], [RegisterSingleton] and [Bind].
 //
-// A Container is safe for concurrent use.
+// A Container is safe for concurrent use. Lookups ([Resolve], [Has],
+// [ScopeOf]) take no lock once registration is over: they read an immutable
+// snapshot of the registry, so they scale across cores.
 type Container struct {
-	mu       sync.RWMutex
+	mu       sync.Mutex
+	bindings map[reflect.Type]binding // guarded by mu
+	// snapshot is an immutable copy of bindings for lock-free lookups. Bind
+	// clears it and the next lookup rebuilds it, so registering n modules
+	// costs O(n) and not O(n²).
+	snapshot atomic.Pointer[registry]
+}
+
+// registry is an immutable snapshot of a Container's bindings.
+type registry struct {
 	bindings map[reflect.Type]binding
 }
 
@@ -85,10 +98,9 @@ func NewContainer() *Container {
 // Types returns the registered types sorted by their string representation.
 // It is intended for debugging and diagnostics.
 func (c *Container) Types() []reflect.Type {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	types := make([]reflect.Type, 0, len(c.bindings))
-	for t := range c.bindings {
+	bindings := c.view().bindings
+	types := make([]reflect.Type, 0, len(bindings))
+	for t := range bindings {
 		types = append(types, t)
 	}
 	sort.Slice(types, func(i, j int) bool { return types[i].String() < types[j].String() })
@@ -118,6 +130,27 @@ func Bind[T any](c *Container, scope Scope, provide func() (T, error)) {
 		panic(fmt.Sprintf("newman: %v is already registered", typ))
 	}
 	c.bindings[typ] = binding{scope: scope, provider: provide}
+	c.snapshot.Store(nil)
+}
+
+// view returns the current registry for reading. It must not be modified.
+func (c *Container) view() *registry {
+	if r := c.snapshot.Load(); r != nil {
+		return r
+	}
+	return c.rebuildSnapshot()
+}
+
+// rebuildSnapshot is the slow path of view, kept apart so view is inlined.
+func (c *Container) rebuildSnapshot() *registry {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if r := c.snapshot.Load(); r != nil {
+		return r
+	}
+	r := &registry{bindings: maps.Clone(c.bindings)}
+	c.snapshot.Store(r)
+	return r
 }
 
 // RegisterFactory registers constructor as a factory module for T: every call
@@ -160,9 +193,7 @@ func Infallible[T any](constructor func() T) func() (T, error) {
 // a typed function value.
 func Resolve[T any](c *Container) (T, error) {
 	typ := reflect.TypeFor[T]()
-	c.mu.RLock()
-	b, ok := c.bindings[typ]
-	c.mu.RUnlock()
+	b, ok := c.view().bindings[typ]
 	if !ok {
 		var zero T
 		return zero, fmt.Errorf("%w: %v", ErrNotRegistered, typ)
@@ -189,8 +220,6 @@ func Has[T any](c *Container) bool {
 // ScopeOf returns the scope of the module registered for T and whether such a
 // module exists. It never builds anything.
 func ScopeOf[T any](c *Container) (Scope, bool) {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	b, ok := c.bindings[reflect.TypeFor[T]()]
+	b, ok := c.view().bindings[reflect.TypeFor[T]()]
 	return b.scope, ok
 }

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/gucodero/newman"
@@ -161,5 +162,49 @@ func TestScopeString(t *testing.T) {
 		if s.String() != want {
 			t.Errorf("%d.String() = %q, want %q", s, s.String(), want)
 		}
+	}
+}
+
+// TestBindAfterResolve checks that a module registered after the container was
+// used is visible to later lookups.
+func TestBindAfterResolve(t *testing.T) {
+	c := newman.NewContainer()
+	newman.RegisterSingleton(c, newman.Infallible(func() *postgres { return &postgres{id: 1} }))
+	newman.MustResolve[*postgres](c)
+	if newman.Has[database](c) {
+		t.Fatal("database registered before Bind")
+	}
+	newman.RegisterFactory(c, newman.Infallible(func() database { return &postgres{id: 2} }))
+	if got := newman.MustResolve[database](c).(*postgres).id; got != 2 {
+		t.Errorf("database id = %d, want 2", got)
+	}
+	if n := len(c.Types()); n != 2 {
+		t.Errorf("Types() has %d entries, want 2", n)
+	}
+}
+
+// TestConcurrentBindAndResolve runs registrations and lookups at once; run
+// it with -race.
+func TestConcurrentBindAndResolve(t *testing.T) {
+	c := newman.NewContainer()
+	newman.RegisterSingleton(c, newman.Infallible(func() *postgres { return &postgres{} }))
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 1000; j++ {
+				if _, err := newman.Resolve[*postgres](c); err != nil {
+					t.Error(err)
+					return
+				}
+			}
+		}()
+	}
+	newman.RegisterFactory(c, newman.Infallible(func() database { return &postgres{} }))
+	newman.RegisterFactory(c, newman.Infallible(func() string { return "x" }))
+	wg.Wait()
+	if !newman.Has[database](c) || !newman.Has[string](c) {
+		t.Error("modules registered during lookups are missing")
 	}
 }
