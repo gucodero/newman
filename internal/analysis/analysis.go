@@ -32,7 +32,37 @@ const (
 
 	factorySuffix   = "Factory"
 	singletonSuffix = "Singleton"
+
+	// RuntimePath is the import path of the newman runtime package.
+	RuntimePath = "github.com/gucodero/newman"
 )
+
+// ProvidedType reports whether t is newman.Provider[T] and returns T.
+func ProvidedType(t types.Type) (types.Type, bool) {
+	n, ok := types.Unalias(t).(*types.Named)
+	if !ok || n.TypeArgs().Len() != 1 {
+		return nil, false
+	}
+	obj := n.Obj()
+	if obj.Pkg() == nil || obj.Pkg().Path() != RuntimePath || obj.Name() != "Provider" {
+		return nil, false
+	}
+	return n.TypeArgs().At(0), true
+}
+
+// depTypes returns the module type each parameter needs, and which
+// parameters are newman.Provider[T], which need T.
+func depTypes(params []*types.Var) (needs []types.Type, deferred []bool) {
+	for _, v := range params {
+		t, ok := ProvidedType(v.Type())
+		if !ok {
+			t = v.Type()
+		}
+		needs = append(needs, t)
+		deferred = append(deferred, ok)
+	}
+	return needs, deferred
+}
 
 // GeneratedIdents are the package-level identifiers declared by the generated
 // file. User code may reference them before the file exists, so "undefined"
@@ -48,6 +78,13 @@ type Provider struct {
 	Type types.Type
 	// Params are the constructor's parameters: its dependencies.
 	Params []*types.Var
+	// DepTypes has one entry per parameter: the type of the module it needs,
+	// which is T for a parameter of type newman.Provider[T].
+	DepTypes []types.Type
+	// Deferred has one entry per parameter: true when it is a
+	// newman.Provider[T], which receives a function that resolves the module
+	// instead of the module's value.
+	Deferred []bool
 	// Named is the identifier given with //newman:named, or "" for the
 	// default module of Type.
 	Named string
@@ -83,6 +120,9 @@ type Application struct {
 	Func    *types.Func
 	Package *packages.Package
 	Params  []*types.Var
+	// DepTypes and Deferred are as in Provider.
+	DepTypes []types.Type
+	Deferred []bool
 	// Inject has one entry per parameter, as in Provider.Inject.
 	Inject       []string
 	ReturnsError bool
@@ -326,12 +366,18 @@ func scanProvider(pkg *packages.Package, fn *types.Func, scope newman.Scope, ds 
 		diags.Errorf(pos, "constructor %s must return T or (T, error); it returns %s", qname, tupleString(res))
 		ok = false
 	}
+	if t, isProvider := ProvidedType(p.Type); isProvider {
+		d := diags.Errorf(pos, "constructor %s must not return %s: newman creates providers", qname, TypeString(p.Type))
+		d.Details = append(d.Details, fmt.Sprintf("return %s, and declare a parameter of type %s where it is needed", TypeString(t), TypeString(p.Type)))
+		ok = false
+	}
 	if !ok {
 		return nil
 	}
 	for i := 0; i < sig.Params().Len(); i++ {
 		p.Params = append(p.Params, sig.Params().At(i))
 	}
+	p.DepTypes, p.Deferred = depTypes(p.Params)
 	if ds != nil {
 		p.Named = ds.named
 	}
@@ -366,6 +412,7 @@ func scanApplication(pkg *packages.Package, fn *types.Func, ds *funcDirectives, 
 	for i := 0; i < sig.Params().Len(); i++ {
 		app.Params = append(app.Params, sig.Params().At(i))
 	}
+	app.DepTypes, app.Deferred = depTypes(app.Params)
 	if app.Inject, ok = resolveInject(ds, app.Params, ApplicationName, diags); !ok {
 		return nil
 	}

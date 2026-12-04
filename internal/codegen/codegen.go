@@ -240,6 +240,10 @@ func (gen *generator) writeRunApp() {
 		gen.printf("m := &newmanInstance\n")
 	}
 	for i, dep := range gen.g.AppDeps {
+		if app.Deferred[i] {
+			args[i] = "m." + gen.modules[dep].method
+			continue
+		}
 		gen.printf("%s, err := m.%s()\n", args[i], gen.modules[dep].method)
 		gen.printf("if err != nil {\nreturn err\n}\n")
 	}
@@ -341,10 +345,15 @@ func (b *bodyWriter) value(dep *analysis.Provider, accounted bool) string {
 }
 
 // args writes the code that obtains the arguments of p's constructor and
-// returns them.
+// returns them. A newman.Provider parameter receives the method of its module,
+// which resolves it when called.
 func (b *bodyWriter) args(p *analysis.Provider, accounted bool) []string {
 	args := make([]string, len(p.Params))
 	for i, d := range b.gen.g.Deps[p] {
+		if p.Deferred[i] {
+			args[i] = "m." + b.gen.modules[d].method
+			continue
+		}
 		args[i] = b.value(d, accounted)
 	}
 	return args
@@ -367,8 +376,8 @@ func (gen *generator) inlineSize(p *analysis.Provider) int {
 		return n
 	}
 	n := 1
-	for _, d := range gen.g.Deps[p] {
-		if d.Scope != newman.ScopeSingleton {
+	for i, d := range gen.g.Deps[p] {
+		if d.Scope != newman.ScopeSingleton && !p.Deferred[i] {
 			n += gen.inlineSize(d)
 		}
 		if n > inlineBudget {

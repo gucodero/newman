@@ -93,3 +93,22 @@ func TestInlineFactories(t *testing.T) {
 		t.Errorf("t1Factory must read the singleton through its method:\n%s", t1)
 	}
 }
+
+// TestProviderArguments checks that a newman.Provider parameter receives the
+// method of its module, in constructors, in inlined factories and in runApp.
+func TestProviderArguments(t *testing.T) {
+	src := string(generate(t, "providers"))
+	for _, want := range []string{
+		"return NewServerSingleton(m.requestFactory, m.adminRequestFactory, m.configSingleton), nil",
+		"p0 := NewJobFactory(m.requestFactory)",
+		"app(p0, p1, m.requestFactory)",
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("generated code misses %q:\n%s", want, src)
+		}
+	}
+	// Providers build nothing when injected: no call to the module.
+	if strings.Contains(src, "m.requestFactory()") {
+		t.Errorf("a provider must not resolve its module when injected:\n%s", src)
+	}
+}

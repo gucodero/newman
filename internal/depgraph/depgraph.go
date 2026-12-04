@@ -76,10 +76,10 @@ func Build(prog *analysis.Program) (*Graph, diag.List) {
 		dag:         b.dag,
 	}
 	for i, p := range b.providers {
-		g.Deps[p] = b.link(i, p.Params, p.Inject, p.Name())
+		g.Deps[p] = b.link(i, p.Params, p.DepTypes, p.Deferred, p.Inject, p.Name())
 	}
 	if app := prog.Application; app != nil {
-		g.AppDeps = b.link(b.appID, app.Params, app.Inject, analysis.ApplicationName)
+		g.AppDeps = b.link(b.appID, app.Params, app.DepTypes, app.Deferred, app.Inject, analysis.ApplicationName)
 	}
 	if b.diags.HasErrors() {
 		return nil, b.diags
@@ -159,23 +159,31 @@ func (b *builder) namedOf(t types.Type) []*analysis.Provider {
 }
 
 // link adds one edge per parameter of the consumer vertex and returns the
-// providers of those parameters. names holds the identifier each parameter
-// asks for, "" for the default module.
-func (b *builder) link(from int, params []*types.Var, names []string, consumer string) []*analysis.Provider {
+// providers of those parameters. needs holds the module type each parameter
+// needs (T for a newman.Provider[T]), deferred which parameters are providers
+// and names the identifier each parameter asks for, "" for the default module.
+//
+// Provider parameters are edges too: calling a provider from the constructor
+// that receives it would build the cycle anyway.
+func (b *builder) link(from int, params []*types.Var, needs []types.Type, deferred []bool, names []string, consumer string) []*analysis.Provider {
 	deps := make([]*analysis.Provider, 0, len(params))
 	for i, v := range params {
 		name := ""
 		if i < len(names) {
 			name = names[i]
 		}
-		to := b.lookup(v.Type(), name)
+		to := b.lookup(needs[i], name)
 		if to < 0 {
-			b.reportMissing(v, name, consumer)
+			b.reportMissing(v, needs[i], deferred[i], name, consumer)
 			deps = append(deps, nil)
 			continue
 		}
 		deps = append(deps, b.providers[to])
-		err := b.dag.AddEdge(from, to)
+		var attrs []func(*graph.EdgeProperties)
+		if deferred[i] {
+			attrs = append(attrs, graph.EdgeAttribute("style", "dashed"), graph.EdgeAttribute("label", "Provider"))
+		}
+		err := b.dag.AddEdge(from, to, attrs...)
 		switch {
 		case err == nil, errors.Is(err, graph.ErrEdgeAlreadyExists):
 		case errors.Is(err, graph.ErrEdgeCreatesCycle):
@@ -187,14 +195,19 @@ func (b *builder) link(from int, params []*types.Var, names []string, consumer s
 	return deps
 }
 
-func (b *builder) reportMissing(v *types.Var, ident, consumer string) {
+// reportMissing reports that parameter v needs a module of type t that does
+// not exist. deferred is true when v is a newman.Provider[t].
+func (b *builder) reportMissing(v *types.Var, t types.Type, deferred bool, ident, consumer string) {
 	pos := b.posOf(v)
-	want := analysis.TypeString(v.Type())
+	want := analysis.TypeString(t)
 	name := v.Name()
 	if name == "" || name == "_" {
 		name = "#" + fmt.Sprint(b.paramIndex(v))
 	}
-	named := b.namedOf(v.Type())
+	if deferred {
+		name += " (" + analysis.TypeString(v.Type()) + ")"
+	}
+	named := b.namedOf(t)
 	idents := make([]string, len(named))
 	for i, p := range named {
 		idents[i] = p.Named
@@ -205,7 +218,7 @@ func (b *builder) reportMissing(v *types.Var, ident, consumer string) {
 		if len(idents) > 0 {
 			d.Details = append(d.Details, fmt.Sprintf("named providers of %s: %s", want, strings.Join(idents, ", ")))
 		}
-		if b.lookup(v.Type(), "") >= 0 {
+		if b.lookup(t, "") >= 0 {
 			d.Details = append(d.Details, fmt.Sprintf("%s also has a default provider; remove %s from //newman:inject to use it", want, name))
 		}
 		d.Details = append(d.Details, fmt.Sprintf("declare a constructor that returns %s with //newman:named %s above it", want, ident))
@@ -222,9 +235,9 @@ func (b *builder) reportMissing(v *types.Var, ident, consumer string) {
 	d := b.diags.Errorf(pos, "no provider for %s, required by parameter %s of %s", want, name, consumer)
 	for _, p := range b.providers {
 		switch {
-		case isPointerTo(v.Type(), p.Type) || isPointerTo(p.Type, v.Type()):
+		case isPointerTo(t, p.Type) || isPointerTo(p.Type, t):
 			d.Details = append(d.Details, fmt.Sprintf("hint: %s provides %s; did you mean that type?", p.Name(), p.TypeString()))
-		case types.IsInterface(v.Type()) && types.AssignableTo(p.Type, v.Type()):
+		case types.IsInterface(t) && types.AssignableTo(p.Type, t):
 			d.Details = append(d.Details, fmt.Sprintf("hint: %s provides %s, which implements %s; make it return %s to bind it",
 				p.Name(), p.TypeString(), want, want))
 		}
@@ -279,16 +292,18 @@ func canonicalCycle(cycle []int) string {
 }
 
 // warnCaptive warns about singletons that depend on factories: the singleton
-// captures a single instance of the factory's value for its whole life.
+// captures a single instance of the factory's value for its whole life. A
+// newman.Provider of the factory is the fix, so it is not warned about.
 func (b *builder) warnCaptive(g *Graph) {
 	for _, p := range b.providers {
 		if p.Scope != newman.ScopeSingleton {
 			continue
 		}
-		for _, dep := range g.Deps[p] {
-			if dep.Scope == newman.ScopeFactory {
-				b.diags.Warnf(p.Pos, "singleton %s depends on factory %s; it will keep a single %s for its whole life",
+		for i, dep := range g.Deps[p] {
+			if dep.Scope == newman.ScopeFactory && !p.Deferred[i] {
+				d := b.diags.Warnf(p.Pos, "singleton %s depends on factory %s; it will keep a single %s for its whole life",
 					p.Name(), dep.Name(), dep.KeyString())
+				d.Details = append(d.Details, fmt.Sprintf("to get a new one when needed, declare the parameter as newman.Provider[%s]", dep.TypeString()))
 			}
 		}
 	}

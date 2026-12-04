@@ -13,6 +13,9 @@ Inyector de dependencias para Go basado en **convención de nombres** y
 - Un tipo puede tener **varias instancias**: una por defecto y otras con un
   identificador (`//newman:named replica`), que los consumidores eligen con
   `//newman:inject db=replica`.
+- Un constructor puede pedir un **`newman.Provider[T]`** en vez de un `T`:
+  recibe una función que resuelve el módulo cuando la llama, por ejemplo un
+  singleton que necesita un objeto nuevo en cada petición, sin container.
 
 ```go
 func NewDBSingleton(cfg *Config) (*sql.DB, error)          // una sola instancia, creada al primer uso
@@ -34,6 +37,7 @@ func main() {
 - [Convenciones](#convenciones)
 - [Factory vs Singleton](#factory-vs-singleton)
 - [Varias instancias del mismo tipo](#varias-instancias-del-mismo-tipo)
+- [Providers: resolver cuando se necesita](#providers-resolver-cuando-se-necesita)
 - [Entry point: NewmanApplication y runApp](#entry-point-newmanapplication-y-runapp)
 - [Resolver por tipo: newman.Resolve](#resolver-por-tipo-newmanresolve)
 - [Errores detectados en generación](#errores-detectados-en-generación)
@@ -129,6 +133,7 @@ del código y vuelve a ejecutar `go generate` cada vez que cambies un constructo
 | Clave del módulo | El tipo de retorno `T`, exacto (`*Repo`, `Repo` y la interfaz `Store` son claves distintas) |
 | Dependencias | Los parámetros del constructor; cada uno recibe el proveedor **por defecto** de su tipo (como máximo uno por tipo) o el que elija `//newman:inject` |
 | Instancias con identificador | `//newman:named <id>` encima del constructor: cero o más por tipo (ver [Varias instancias del mismo tipo](#varias-instancias-del-mismo-tipo)) |
+| Provider | Un parámetro `newman.Provider[T]` depende de `T`, pero recibe una función que lo resuelve al llamarla (ver [Providers](#providers-resolver-cuando-se-necesita)) |
 | Entry point | `func NewmanApplication(deps...)` o `func NewmanApplication(deps...) error` |
 
 Detalles:
@@ -158,7 +163,11 @@ para toda su vida; newman lo avisa con un *warning* (dependencia cautiva):
 
 ```
 main.go:9:6: newman: warning: singleton main.NewCacheSingleton depends on factory main.NewRequestFactory; it will keep a single *main.Request for its whole life
+	to get a new one when needed, declare the parameter as newman.Provider[*main.Request]
 ```
+
+Si el singleton necesita un valor nuevo cada vez, pide un
+[`newman.Provider`](#providers-resolver-cuando-se-necesita) de la factory.
 
 ## Varias instancias del mismo tipo
 
@@ -231,6 +240,56 @@ main.go:26:1: newman: //newman:inject refers to parameter x; constructor main.Ne
 También: identificadores duplicados o inválidos, directivas mal formadas,
 `// newman:named` con espacio (Go no lo trata como directiva) y directivas
 sobre funciones que no son constructores.
+
+## Providers: resolver cuando se necesita
+
+Un parámetro de tipo `newman.Provider[T]` depende de `T`, pero en vez del
+valor recibe una función `func() (T, error)` que resuelve el módulo cada vez
+que la llamas, según su alcance:
+
+- Si `T` es una **factory**, cada llamada construye un valor nuevo.
+- Si `T` es un **singleton**, cada llamada devuelve la misma instancia,
+  construida en la primera llamada.
+
+El caso típico es un singleton que necesita objetos por petición:
+
+```go
+// Report es una factory: un reporte nuevo, con su propio logger, por petición.
+func NewReportFactory(users *user.Repository, log *logging.Logger) *Report
+
+type Handler struct {
+	newReport newman.Provider[*Report]
+}
+
+func NewHandlerSingleton(newReport newman.Provider[*Report]) *Handler {
+	return &Handler{newReport: newReport}
+}
+
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	report, err := h.newReport() // nuevo en cada petición
+	...
+}
+```
+
+Sin el provider, el handler guardaría un solo `*Report` para toda su vida (la
+dependencia cautiva de arriba). Con él:
+
+- **No hace falta el container**: el código generado pasa el método del módulo
+  (`m.reportFactory`), así que llamar al provider cuesta lo mismo que construir
+  el módulo, sin buscar por tipo ni usar reflection.
+- **El grafo se valida igual**: si `T` no tiene proveedor, `go generate` falla
+  como con cualquier otra dependencia.
+- `//newman:inject` también elige instancias con identificador para un
+  provider, y `NewmanApplication` también puede recibir providers.
+
+Reglas:
+
+- Un constructor no puede **devolver** un `newman.Provider[T]`: los providers
+  los crea newman.
+- Un provider cuenta para detectar ciclos: llamarlo desde el constructor que
+  lo recibe construiría el ciclo de todas formas.
+- En el grafo DOT (`-dot`), las dependencias a través de un provider se
+  dibujan punteadas.
 
 ## Entry point: NewmanApplication y runApp
 
@@ -394,6 +453,17 @@ type newmanModules struct {
 	configSingletonLazy         newman.Lazy[*Config]
 	loggerSingletonLazy         newman.Lazy[Logger]
 	userRepositorySingletonLazy newman.Lazy[*UserRepository]
+	containerOnce               sync.Once
+	container                   *newman.Container
+}
+
+// Su valor cero ya sirve: runApp no reserva memoria ni sincroniza nada.
+var newmanInstance newmanModules
+
+// Sólo newmanContainer() crea el container.
+func (m *newmanModules) setup() *newman.Container {
+	m.containerOnce.Do(func() { m.container = newman.NewLazyContainer(m.register) }) // register corre en la primera búsqueda
+	return m.container
 }
 
 func (m *newmanModules) register(*newman.Container) {
@@ -436,6 +506,11 @@ func (m *newmanModules) userServiceFactory() (out *UserService, err error) {
 
 - Un "módulo" es un método por constructor; las dependencias entre módulos
   son llamadas directas entre métodos.
+- Una factory escribe en línea los constructores de las factories de las que
+  depende, hasta 16 llamadas, y lee cada singleton una sola vez por
+  resolución. El orden en que corren los constructores es el mismo que con
+  llamadas entre métodos; pasado ese tope, llama al método de la dependencia
+  para que el código no crezca sin control.
 - La salida es determinista (orden topológico estable) y pasa por `gofmt`.
 - Los imports se renombran si chocan entre sí, con identificadores de tu
   paquete o con variables del código generado (p. ej. `http2 "net/http"`
@@ -451,17 +526,6 @@ func (m *newmanModules) userServiceFactory() (out *UserService, err error) {
 El runtime puede usarse sin el generador:
 
 ```go
-	containerOnce               sync.Once
-	container                   *newman.Container
-}
-
-// Su valor cero ya sirve: runApp no reserva memoria ni sincroniza nada.
-var newmanInstance newmanModules
-
-// Sólo newmanContainer() crea el container.
-func (m *newmanModules) setup() *newman.Container {
-	m.containerOnce.Do(func() { m.container = newman.NewLazyContainer(m.register) }) // register corre en la primera búsqueda
-	return m.container
 c := newman.NewContainer()
 
 newman.RegisterSingleton[Database](c, newman.Infallible(NewPostgresDB)) // func() Database
@@ -473,6 +537,7 @@ db, err := newman.Resolve[Database](c)
 | Función | Descripción |
 |---|---|
 | `NewContainer()` | Container vacío, seguro para uso concurrente |
+| `NewLazyContainer(func(*Container))` | Container que registra sus módulos con esa función justo antes de su primera búsqueda (lo usa el código generado) |
 | `RegisterFactory[T](c, func() (T, error))` | Registra una factory |
 | `RegisterSingleton[T](c, func() (T, error))` | Registra un singleton lazy |
 | `Bind[T](c, scope, func() (T, error))` | Registra tal cual, sin cache (lo usa el código generado) |
@@ -496,6 +561,7 @@ identificador de un tipo, provoca `panic`.
 - Para dos valores del mismo tipo (p. ej. dos `string` o dos `*sql.DB`), usa
   identificadores (`//newman:named`) o tipos distintos (`type DSN string`).
 - Sin constructores genéricos ni variádicos.
+- Un constructor no puede devolver un `newman.Provider[T]`.
 - No hay funciones de limpieza (`Close`) gestionadas por newman: ciérralas tú
   en `NewmanApplication`.
 - `runApp` y `newmanContainer` son no exportados y viven en el paquete de
@@ -506,11 +572,6 @@ identificador de un tipo, provoca `panic`.
 - Reservado: el build tag `newmangen` y los identificadores `runApp`,
   `newmanContainer`, `newmanModules` y `newmanInstance` en el paquete de salida.
 
-- Una factory escribe en línea los constructores de las factories de las que
-  depende, hasta 16 llamadas, y lee cada singleton una sola vez por
-  resolución. El orden en que corren los constructores es el mismo que con
-  llamadas entre métodos; pasado ese tope, llama al método de la dependencia
-  para que el código no crezca sin control.
 ## Arquitectura
 
 ```
@@ -531,13 +592,13 @@ examples/               ejemplos ejecutables
 - [examples/multipkg](examples/multipkg): varios paquetes, constructores con
   error, choque de nombres de paquetes (`transport/http` vs `net/http`),
   constructores con el mismo nombre, laziness observable y una segunda base de
-  datos con identificador (`replica`) que usa el repositorio de órdenes.
+  datos con identificador (`replica`) que usa el repositorio de órdenes y un
+  handler singleton que crea un reporte por petición con un `newman.Provider`.
 - [internal/generator/testdata](internal/generator/testdata): un fixture por
   caso de error (ciclo, auto-ciclo, faltante, duplicado, firmas inválidas,
   no exportados, dos aplicaciones, identificadores reservados, archivo generado
   obsoleto, colisiones de imports, dependencia cautiva, instancias con
-  identificador y directivas mal escritas).
-| `NewLazyContainer(func(*Container))` | Container que registra sus módulos con esa función justo antes de su primera búsqueda (lo usa el código generado) |
+  identificador, directivas mal escritas, providers y factories en línea).
 
 ```sh
 go generate ./examples/...     # regenera los ejemplos

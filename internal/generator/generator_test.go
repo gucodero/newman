@@ -57,6 +57,13 @@ func TestGenerateCompiles(t *testing.T) {
 		{"stale", "", []string{"func runApp(app func(*Config)) error {"}},
 		{"captive", "", []string{"cacheSingleton"}},
 		{"noapp", "app_gen.go", []string{"func newmanContainer()"}},
+		{"providers", "", []string{
+			// A provider parameter receives the module's method, named or not.
+			"return NewServerSingleton(m.requestFactory, m.adminRequestFactory, m.configSingleton), nil",
+			// Also inside an inlined factory and in runApp.
+			"p0 := NewJobFactory(m.requestFactory)",
+			"app(p0, p1, m.requestFactory)",
+		}},
 		{"inline", "", []string{
 			// t17Factory inlines its 16 factory dependencies and reads the
 			// singleton once.
@@ -122,6 +129,15 @@ func TestGenerateErrors(t *testing.T) {
 		{"twoapps", []string{"NewmanApplication is declared in 2 packages", "declared at two/two.go:3:6"}},
 		{"reserved", []string{"main.go:3:6: newman: newmanContainer is reserved"}},
 		{"noapp", []string{"newman: no NewmanApplication function found; declare one or pass -out"}},
+		{"providerreturn", []string{
+			"main.go:7:6: newman: constructor main.NewTFactory must not return newman.Provider[*main.T]: newman creates providers",
+			"return *main.T, and declare a parameter of type newman.Provider[*main.T] where it is needed",
+		}},
+		{"providergraph", []string{
+			// A provider is still an edge: calling it from the constructor would recurse.
+			"main.go:11:6: newman: circular dependency detected",
+			"main.go:17:18: newman: no provider for *main.Missing, required by parameter missing (newman.Provider[*main.Missing]) of main.NewCFactory",
+		}},
 		{"namedgraph", []string{
 			`main.go:15:6: newman: multiple providers for *main.DB named "replica"`,
 			"main.go:19:24: newman: no default provider for *main.DB, required by parameter db of main.NewServiceFactory",

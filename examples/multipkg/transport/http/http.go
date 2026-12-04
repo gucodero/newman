@@ -6,25 +6,33 @@ import (
 	"fmt"
 	nethttp "net/http"
 
+	"github.com/gucodero/newman"
 	"github.com/gucodero/newman/examples/multipkg/config"
+	"github.com/gucodero/newman/examples/multipkg/service"
 	"github.com/gucodero/newman/examples/multipkg/user"
 )
 
 // Handler serves the report endpoint.
 type Handler struct {
-	users *user.Repository
+	users     *user.Repository
+	newReport newman.Provider[*service.Report]
 }
 
-// NewHandlerSingleton provides the Handler singleton. It depends on the
-// singleton repository only: per-request objects are not injected into
-// singletons.
-func NewHandlerSingleton(users *user.Repository) *Handler {
-	return &Handler{users: users}
+// NewHandlerSingleton provides the Handler singleton. Report is a factory:
+// receiving a *service.Report would keep one for the handler's whole life, so
+// it receives a newman.Provider and builds a new report on every request.
+func NewHandlerSingleton(users *user.Repository, newReport newman.Provider[*service.Report]) *Handler {
+	return &Handler{users: users, newReport: newReport}
 }
 
 // ServeHTTP implements net/http.Handler.
 func (h *Handler) ServeHTTP(w nethttp.ResponseWriter, r *nethttp.Request) {
-	fmt.Fprintf(w, "users: %v", h.users.Names())
+	report, err := h.newReport()
+	if err != nil {
+		nethttp.Error(w, err.Error(), nethttp.StatusInternalServerError)
+		return
+	}
+	fmt.Fprintf(w, "users: %v (logger #%d)", h.users.Names(), report.Log.ID())
 }
 
 // NewServerSingleton provides a *net/http.Server: modules can be keyed by
