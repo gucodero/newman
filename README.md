@@ -40,6 +40,7 @@ func main() {
 - [Reglas y limitaciones](#reglas-y-limitaciones)
 - [Arquitectura](#arquitectura)
 - [Ejemplos y pruebas](#ejemplos-y-pruebas)
+- [Benchmarks](#benchmarks)
 
 ## Instalación
 
@@ -444,6 +445,18 @@ go test ./internal/generator -update   # reescribe los newman_gen.go de los ejem
 Las pruebas del generador cargan cada fixture con `go/packages`, generan el
 código y lo vuelven a type-checkear mediante *overlays*, de modo que se
 verifica que el código generado compila sin escribir nada en disco.
+
+## Benchmarks
+
+```sh
+go run ./bench          # mide, compara con la ejecución anterior y guarda el historial
+open bench/index.html   # gráficos del cambio y del historial de cada benchmark
+```
+
+Mide el runtime (`Lazy`, `Resolve`, registro) y un grafo con forma de servicio
+real cableado con código generado, frente al mismo grafo cableado a mano. Cada
+ejecución se compara con la anterior (mediana y prueba U de Mann-Whitney) y se
+guarda en `bench/results/`. Detalles y opciones en [bench/README.md](bench/README.md).
 
 ## Licencia
 
