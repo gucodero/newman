@@ -61,3 +61,35 @@ func TestGenerateIsDeterministicAndValid(t *testing.T) {
 		t.Error("factory modules must not have a Lazy slot")
 	}
 }
+
+// TestInlineFactories checks the bodies of factory methods on a chain of 18
+// factories: the singleton is read once, factory dependencies are inlined up
+// to inlineBudget constructor calls, and past it the method is called.
+func TestInlineFactories(t *testing.T) {
+	src := string(generate(t, "inline"))
+	body := func(method string) string {
+		start := strings.Index(src, "func (m *newmanModules) "+method+"()")
+		if start < 0 {
+			t.Fatalf("no method %s:\n%s", method, src)
+		}
+		end := strings.Index(src[start:], "\n}\n")
+		return src[start : start+end]
+	}
+	t17 := body("t17Factory")
+	if n := strings.Count(t17, "m.configSingleton()"); n != 1 {
+		t.Errorf("t17Factory reads the singleton %d times, want 1:\n%s", n, t17)
+	}
+	if n := strings.Count(t17, "Factory(p"); n != inlineBudget+1 {
+		t.Errorf("t17Factory has %d constructor calls, want %d:\n%s", n, inlineBudget+1, t17)
+	}
+	if strings.Contains(t17, "m.t16Factory()") {
+		t.Errorf("t17Factory must inline t16Factory:\n%s", t17)
+	}
+	if t18 := body("t18Factory"); !strings.Contains(t18, "m.t17Factory()") || strings.Contains(t18, "NewT1Factory") {
+		t.Errorf("t18Factory must call t17Factory, past the budget:\n%s", t18)
+	}
+	// The singleton itself is read through its method, never inlined.
+	if t1 := body("t1Factory"); !strings.Contains(t1, "m.configSingleton()") || strings.Contains(t1, "NewConfigSingleton") {
+		t.Errorf("t1Factory must read the singleton through its method:\n%s", t1)
+	}
+}

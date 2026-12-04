@@ -22,7 +22,6 @@ import (
 // modules are cached in lazily initialized slots; factory modules are
 // rebuilt on every resolution.
 type newmanModules struct {
-	container                    *newman.Container
 	configSingletonLazy          newman.Lazy[*config.Config]
 	dbSingletonLazy              newman.Lazy[database.DB]
 	userRepositorySingletonLazy  newman.Lazy[*user.Repository]
@@ -30,12 +29,25 @@ type newmanModules struct {
 	handlerSingletonLazy         newman.Lazy[*http.Handler]
 	orderRepositorySingletonLazy newman.Lazy[*order.Repository]
 	serverSingletonLazy          newman.Lazy[*http2.Server]
+	containerOnce                sync.Once
+	container                    *newman.Container
 }
 
-// newmanInstance creates the modules and registers them in the container
-// the first time it is called. Registering a module does not build it.
-var newmanInstance = sync.OnceValue(func() *newmanModules {
-	m := &newmanModules{container: newman.NewContainer()}
+// newmanInstance holds every module. Its zero value is ready to use:
+// singletons are built on first use.
+var newmanInstance newmanModules
+
+// setup returns the container, creating it on the first call. register
+// fills it before its first lookup, so code that never resolves by type
+// never registers anything.
+func (m *newmanModules) setup() *newman.Container {
+	m.containerOnce.Do(func() { m.container = newman.NewLazyContainer(m.register) })
+	return m.container
+}
+
+// register registers every module in m.container, which calls it before
+// its first lookup. Registering a module does not build it.
+func (m *newmanModules) register(*newman.Container) {
 	newman.Bind[*config.Config](m.container, newman.ScopeSingleton, m.configSingleton)
 	newman.Bind[database.DB](m.container, newman.ScopeSingleton, m.dbSingleton)
 	newman.Bind[*user.Repository](m.container, newman.ScopeSingleton, m.userRepositorySingleton)
@@ -45,21 +57,20 @@ var newmanInstance = sync.OnceValue(func() *newmanModules {
 	newman.Bind[*logging.Logger](m.container, newman.ScopeFactory, m.loggerFactory)
 	newman.Bind[*http2.Server](m.container, newman.ScopeSingleton, m.serverSingleton)
 	newman.Bind[*service.Report](m.container, newman.ScopeFactory, m.reportFactory)
-	return m
-})
+}
 
-// newmanContainer returns the container in which every module is
-// registered, for use with newman.Resolve. It is created lazily on the
-// first call and modules are only built when resolved.
+// newmanContainer returns the container with every module, for use with
+// newman.Resolve. The modules are registered on its first lookup and
+// only built when resolved.
 func newmanContainer() *newman.Container {
-	return newmanInstance().container
+	return newmanInstance.setup()
 }
 
 // runApp resolves the parameters of NewmanApplication without reflection and
 // calls app with them. Singletons are built lazily on first use. It
 // returns the first construction error or the error returned by app.
 func runApp(app func(*http2.Server, *service.Report) error) error {
-	m := newmanInstance()
+	m := &newmanInstance
 	p0, err := m.serverSingleton()
 	if err != nil {
 		return err
@@ -193,9 +204,6 @@ func (m *newmanModules) reportFactory() (out *service.Report, err error) {
 	if err != nil {
 		return out, err
 	}
-	p2, err := m.loggerFactory()
-	if err != nil {
-		return out, err
-	}
+	p2 := logging.NewLoggerFactory()
 	return service.NewReportFactory(p0, p1, p2), nil
 }

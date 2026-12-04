@@ -57,6 +57,16 @@ func TestGenerateCompiles(t *testing.T) {
 		{"stale", "", []string{"func runApp(app func(*Config)) error {"}},
 		{"captive", "", []string{"cacheSingleton"}},
 		{"noapp", "app_gen.go", []string{"func newmanContainer()"}},
+		{"inline", "", []string{
+			// t17Factory inlines its 16 factory dependencies and reads the
+			// singleton once.
+			"p1 := NewT1Factory(p0)",
+			"p5, err := NewT5Factory(p4, p0)",
+			`return out, &newman.BuildError{Constructor: "main.NewT5Factory", Err: err}`,
+			"return NewT17Factory(p16, p0), nil",
+			// t18Factory would inline 17, past the budget: it calls t17Factory.
+			"p0, err := m.t17Factory()",
+		}},
 		{"named", "", []string{
 			`newman.BindNamed[*DB](m.container, "replica", newman.ScopeSingleton, m.replicaDBSingleton)`,
 			`newman.BindNamed[*DB](m.container, "analytics", newman.ScopeFactory, m.analyticsDBFactory)`,

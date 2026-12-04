@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/gucodero/newman"
@@ -297,4 +298,68 @@ func TestMustResolveNamedPanics(t *testing.T) {
 		}
 	}()
 	newman.MustResolveNamed[int](newman.NewContainer(), "x")
+}
+
+type (
+	testDB      struct{ n int }
+	testService struct{ n int }
+)
+
+func TestLazyContainer(t *testing.T) {
+	var loads atomic.Int32
+	c := newman.NewLazyContainer(func(c *newman.Container) {
+		loads.Add(1)
+		newman.RegisterSingleton(c, func() (*testDB, error) { return &testDB{}, nil })
+		newman.RegisterFactoryNamed(c, "tmp", func() (*testDB, error) { return &testDB{}, nil })
+	})
+	if loads.Load() != 0 {
+		t.Fatal("load ran before the first lookup")
+	}
+	var wg sync.WaitGroup
+	for i := 0; i < 32; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := newman.Resolve[*testDB](c); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	if !newman.Has[*testDB](c) || !newman.HasNamed[*testDB](c, "tmp") || len(c.Types()) != 1 {
+		t.Error("modules registered by load are missing")
+	}
+	if n := loads.Load(); n != 1 {
+		t.Errorf("load ran %d times, want 1", n)
+	}
+}
+
+func TestLazyContainerKeepsManualModules(t *testing.T) {
+	c := newman.NewLazyContainer(func(c *newman.Container) {
+		newman.RegisterSingleton(c, func() (*testDB, error) { return &testDB{}, nil })
+	})
+	newman.RegisterFactory(c, func() (*testService, error) { return &testService{}, nil })
+	if !newman.Has[*testService](c) || !newman.Has[*testDB](c) {
+		t.Error("both the manual and the loaded module must be registered")
+	}
+}
+
+func TestLazyContainerLoadPanics(t *testing.T) {
+	var loads int
+	c := newman.NewLazyContainer(func(c *newman.Container) {
+		loads++
+		newman.RegisterSingleton(c, func() (*testDB, error) { return &testDB{}, nil })
+	})
+	newman.RegisterSingleton(c, func() (*testDB, error) { return &testDB{}, nil })
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Error("registering *testDB twice must panic on the first lookup")
+			}
+		}()
+		newman.Has[*testDB](c)
+	}()
+	if !newman.Has[*testDB](c) || loads != 1 {
+		t.Errorf("after the panic: loads = %d, want 1, and the manual module must stay", loads)
+	}
 }

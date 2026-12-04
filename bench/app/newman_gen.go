@@ -14,19 +14,31 @@ import (
 // modules are cached in lazily initialized slots; factory modules are
 // rebuilt on every resolution.
 type newmanModules struct {
-	container                    *newman.Container
 	configSingletonLazy          newman.Lazy[*Config]
 	dbSingletonLazy              newman.Lazy[DB]
 	cacheSingletonLazy           newman.Lazy[*Cache]
 	userRepositorySingletonLazy  newman.Lazy[*UserRepository]
 	loggerSingletonLazy          newman.Lazy[Logger]
 	orderRepositorySingletonLazy newman.Lazy[*OrderRepository]
+	containerOnce                sync.Once
+	container                    *newman.Container
 }
 
-// newmanInstance creates the modules and registers them in the container
-// the first time it is called. Registering a module does not build it.
-var newmanInstance = sync.OnceValue(func() *newmanModules {
-	m := &newmanModules{container: newman.NewContainer()}
+// newmanInstance holds every module. Its zero value is ready to use:
+// singletons are built on first use.
+var newmanInstance newmanModules
+
+// setup returns the container, creating it on the first call. register
+// fills it before its first lookup, so code that never resolves by type
+// never registers anything.
+func (m *newmanModules) setup() *newman.Container {
+	m.containerOnce.Do(func() { m.container = newman.NewLazyContainer(m.register) })
+	return m.container
+}
+
+// register registers every module in m.container, which calls it before
+// its first lookup. Registering a module does not build it.
+func (m *newmanModules) register(*newman.Container) {
 	newman.Bind[*Config](m.container, newman.ScopeSingleton, m.configSingleton)
 	newman.Bind[DB](m.container, newman.ScopeSingleton, m.dbSingleton)
 	newman.Bind[*Cache](m.container, newman.ScopeSingleton, m.cacheSingleton)
@@ -37,21 +49,20 @@ var newmanInstance = sync.OnceValue(func() *newmanModules {
 	newman.Bind[*OrderRepository](m.container, newman.ScopeSingleton, m.orderRepositorySingleton)
 	newman.Bind[*OrderService](m.container, newman.ScopeFactory, m.orderServiceFactory)
 	newman.Bind[*Handler](m.container, newman.ScopeFactory, m.handlerFactory)
-	return m
-})
+}
 
-// newmanContainer returns the container in which every module is
-// registered, for use with newman.Resolve. It is created lazily on the
-// first call and modules are only built when resolved.
+// newmanContainer returns the container with every module, for use with
+// newman.Resolve. The modules are registered on its first lookup and
+// only built when resolved.
 func newmanContainer() *newman.Container {
-	return newmanInstance().container
+	return newmanInstance.setup()
 }
 
 // runApp resolves the parameters of NewmanApplication without reflection and
 // calls app with them. Singletons are built lazily on first use. It
 // returns the first construction error or the error returned by app.
 func runApp(app func(*Handler) error) error {
-	m := newmanInstance()
+	m := &newmanInstance
 	p0, err := m.handlerFactory()
 	if err != nil {
 		return err
@@ -146,10 +157,7 @@ func (m *newmanModules) userServiceFactory() (out *UserService, err error) {
 	if err != nil {
 		return out, err
 	}
-	p2, err := m.requestContextFactory()
-	if err != nil {
-		return out, err
-	}
+	p2 := NewRequestContextFactory()
 	return NewUserServiceFactory(p0, p1, p2), nil
 }
 
@@ -173,7 +181,7 @@ func (m *newmanModules) orderServiceFactory() (out *OrderService, err error) {
 	if err != nil {
 		return out, err
 	}
-	p1, err := m.userServiceFactory()
+	p1, err := m.userRepositorySingleton()
 	if err != nil {
 		return out, err
 	}
@@ -181,11 +189,10 @@ func (m *newmanModules) orderServiceFactory() (out *OrderService, err error) {
 	if err != nil {
 		return out, err
 	}
-	p3, err := m.requestContextFactory()
-	if err != nil {
-		return out, err
-	}
-	if out, err = NewOrderServiceFactory(p0, p1, p2, p3); err != nil {
+	p3 := NewRequestContextFactory()
+	p4 := NewUserServiceFactory(p1, p2, p3)
+	p5 := NewRequestContextFactory()
+	if out, err = NewOrderServiceFactory(p0, p4, p2, p5); err != nil {
 		return out, &newman.BuildError{Constructor: "app.NewOrderServiceFactory", Err: err}
 	}
 	return out, nil
@@ -193,17 +200,26 @@ func (m *newmanModules) orderServiceFactory() (out *OrderService, err error) {
 
 // handlerFactory provides *Handler (factory) using app.NewHandlerFactory.
 func (m *newmanModules) handlerFactory() (out *Handler, err error) {
-	p0, err := m.userServiceFactory()
+	p0, err := m.userRepositorySingleton()
 	if err != nil {
 		return out, err
 	}
-	p1, err := m.orderServiceFactory()
+	p1, err := m.loggerSingleton()
 	if err != nil {
 		return out, err
 	}
-	p2, err := m.loggerSingleton()
+	p2 := NewRequestContextFactory()
+	p3 := NewUserServiceFactory(p0, p1, p2)
+	p4, err := m.orderRepositorySingleton()
 	if err != nil {
 		return out, err
 	}
-	return NewHandlerFactory(p0, p1, p2), nil
+	p5 := NewRequestContextFactory()
+	p6 := NewUserServiceFactory(p0, p1, p5)
+	p7 := NewRequestContextFactory()
+	p8, err := NewOrderServiceFactory(p4, p6, p1, p7)
+	if err != nil {
+		return out, &newman.BuildError{Constructor: "app.NewOrderServiceFactory", Err: err}
+	}
+	return NewHandlerFactory(p3, p8, p1), nil
 }

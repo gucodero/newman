@@ -260,8 +260,14 @@ err := runApp(func(srv *http.Server, r *service.Report) error {
 ## Resolver por tipo: newman.Resolve
 
 `newmanContainer()` (generado) devuelve un `*newman.Container` con todos los
-módulos registrados de forma lazy. El container mismo también se crea en la
-primera llamada (`sync.OnceValue`).
+módulos. Todo es lazy:
+
+- El container se crea en la primera llamada (`sync.OnceValue`).
+- Los módulos se registran en la primera búsqueda (`Resolve`, `Has`,
+  `Names`…). Un programa que solo usa `runApp` nunca los registra, y
+  obtener el container al arrancar para pasarlo a los handlers tampoco
+  registra nada.
+- Cada módulo se construye recién cuando se resuelve.
 
 ```go
 c := newmanContainer()
@@ -385,22 +391,19 @@ Extracto de [examples/basic/newman_gen.go](examples/basic/newman_gen.go):
 package main
 
 type newmanModules struct {
-	container                   *newman.Container
 	configSingletonLazy         newman.Lazy[*Config]
 	loggerSingletonLazy         newman.Lazy[Logger]
 	userRepositorySingletonLazy newman.Lazy[*UserRepository]
 }
 
-var newmanInstance = sync.OnceValue(func() *newmanModules {
-	m := &newmanModules{container: newman.NewContainer()}
+func (m *newmanModules) register(*newman.Container) {
 	newman.Bind[*Config](m.container, newman.ScopeSingleton, m.configSingleton)
 	newman.Bind[*UserService](m.container, newman.ScopeFactory, m.userServiceFactory)
 	// ...
-	return m
-})
+}
 
 func runApp(app func(*UserService, Logger) error) error {
-	m := newmanInstance()
+	m := &newmanInstance
 	p0, err := m.userServiceFactory()
 	if err != nil {
 		return err
@@ -448,6 +451,17 @@ func (m *newmanModules) userServiceFactory() (out *UserService, err error) {
 El runtime puede usarse sin el generador:
 
 ```go
+	containerOnce               sync.Once
+	container                   *newman.Container
+}
+
+// Su valor cero ya sirve: runApp no reserva memoria ni sincroniza nada.
+var newmanInstance newmanModules
+
+// Sólo newmanContainer() crea el container.
+func (m *newmanModules) setup() *newman.Container {
+	m.containerOnce.Do(func() { m.container = newman.NewLazyContainer(m.register) }) // register corre en la primera búsqueda
+	return m.container
 c := newman.NewContainer()
 
 newman.RegisterSingleton[Database](c, newman.Infallible(NewPostgresDB)) // func() Database
@@ -492,6 +506,11 @@ identificador de un tipo, provoca `panic`.
 - Reservado: el build tag `newmangen` y los identificadores `runApp`,
   `newmanContainer`, `newmanModules` y `newmanInstance` en el paquete de salida.
 
+- Una factory escribe en línea los constructores de las factories de las que
+  depende, hasta 16 llamadas, y lee cada singleton una sola vez por
+  resolución. El orden en que corren los constructores es el mismo que con
+  llamadas entre métodos; pasado ese tope, llama al método de la dependencia
+  para que el código no crezca sin control.
 ## Arquitectura
 
 ```
@@ -518,6 +537,7 @@ examples/               ejemplos ejecutables
   no exportados, dos aplicaciones, identificadores reservados, archivo generado
   obsoleto, colisiones de imports, dependencia cautiva, instancias con
   identificador y directivas mal escritas).
+| `NewLazyContainer(func(*Container))` | Container que registra sus módulos con esa función justo antes de su primera búsqueda (lo usa el código generado) |
 
 ```sh
 go generate ./examples/...     # regenera los ejemplos
