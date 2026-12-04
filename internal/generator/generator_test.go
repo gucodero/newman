@@ -57,6 +57,18 @@ func TestGenerateCompiles(t *testing.T) {
 		{"stale", "", []string{"func runApp(app func(*Config)) error {"}},
 		{"captive", "", []string{"cacheSingleton"}},
 		{"noapp", "app_gen.go", []string{"func newmanContainer()"}},
+		{"named", "", []string{
+			`newman.BindNamed[*DB](m.container, "replica", newman.ScopeSingleton, m.replicaDBSingleton)`,
+			`newman.BindNamed[*DB](m.container, "analytics", newman.ScopeFactory, m.analyticsDBFactory)`,
+			"newman.Bind[*DB](m.container, newman.ScopeSingleton, m.dbSingleton)",
+			"func runApp(app func(*Report, *DB, *DB)) error {",
+			"p1, err := m.analyticsDBFactory()",
+			"p2, err := m.replicaDBSingleton()",
+			// NewReportFactory(main, read): main is the default, read the replica.
+			"p0, err := m.dbSingleton()",
+			"p1, err := m.replicaDBSingleton()",
+			`// replicaDBSingleton provides *DB named "replica" (singleton) using main.NewReplicaDBSingleton.`,
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.fixture, func(t *testing.T) {
@@ -100,6 +112,23 @@ func TestGenerateErrors(t *testing.T) {
 		{"twoapps", []string{"NewmanApplication is declared in 2 packages", "declared at two/two.go:3:6"}},
 		{"reserved", []string{"main.go:3:6: newman: newmanContainer is reserved"}},
 		{"noapp", []string{"newman: no NewmanApplication function found; declare one or pass -out"}},
+		{"namedgraph", []string{
+			`main.go:15:6: newman: multiple providers for *main.DB named "replica"`,
+			"main.go:19:24: newman: no default provider for *main.DB, required by parameter db of main.NewServiceFactory",
+			"*main.DB has named providers replica: choose one with //newman:inject db=<name>",
+			`main.go:22:23: newman: no provider for *main.Cache named "hot", required by parameter c of main.NewWorkerFactory`,
+			"*main.Cache also has a default provider; remove c from //newman:inject to use it",
+		}},
+		{"directives", []string{
+			"main.go:10:1: newman: unknown directive //newman:nmed; did you mean //newman:named?",
+			`main.go:13:1: newman: invalid identifier "Bad!" in //newman:named`,
+			`main.go:16:1: newman: "// newman:named spaced" is not a newman directive`,
+			"main.go:19:1: newman: //newman:named must be in the doc comment of a function, right above it",
+			"main.go:23:1: newman: newman directives are only allowed on constructors",
+			"main.go:26:1: newman: //newman:inject refers to parameter x; constructor main.NewEFactory has parameters a",
+			`main.go:29:1: newman: malformed "broken" in //newman:inject`,
+			"main.go:32:1: newman: //newman:named is not allowed on NewmanApplication",
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.fixture, func(t *testing.T) {

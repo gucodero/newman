@@ -76,10 +76,10 @@ func Build(prog *analysis.Program) (*Graph, diag.List) {
 		dag:         b.dag,
 	}
 	for i, p := range b.providers {
-		g.Deps[p] = b.link(i, p.Params, p.Name())
+		g.Deps[p] = b.link(i, p.Params, p.Inject, p.Name())
 	}
 	if app := prog.Application; app != nil {
-		g.AppDeps = b.link(b.appID, app.Params, analysis.ApplicationName)
+		g.AppDeps = b.link(b.appID, app.Params, app.Inject, analysis.ApplicationName)
 	}
 	if b.diags.HasErrors() {
 		return nil, b.diags
@@ -101,7 +101,13 @@ func Build(prog *analysis.Program) (*Graph, diag.List) {
 	return g, b.diags
 }
 
-// dedupe keeps the first provider of each type and reports the rest.
+// sameKey reports whether two providers provide the same module: the same
+// type and the same identifier ("" for the default module).
+func sameKey(p, q *analysis.Provider) bool {
+	return p.Named == q.Named && types.Identical(p.Type, q.Type)
+}
+
+// dedupe keeps the first provider of each module key and reports the rest.
 func (b *builder) dedupe() {
 	reported := make(map[int]bool)
 	for i, p := range b.prog.Providers {
@@ -110,7 +116,7 @@ func (b *builder) dedupe() {
 		}
 		var dups []*analysis.Provider
 		for j := i + 1; j < len(b.prog.Providers); j++ {
-			if q := b.prog.Providers[j]; types.Identical(p.Type, q.Type) {
+			if q := b.prog.Providers[j]; sameKey(p, q) {
 				dups = append(dups, q)
 				reported[j] = true
 			}
@@ -119,31 +125,52 @@ func (b *builder) dedupe() {
 		if len(dups) == 0 {
 			continue
 		}
-		d := b.diags.Errorf(p.Pos, "multiple providers for %s; a type must have exactly one constructor", p.TypeString())
+		msg := "multiple providers for %s; a type must have at most one default constructor; give the others an identifier with //newman:named <name>"
+		if p.Named != "" {
+			msg = "multiple providers for %s; each identifier must be used by one constructor of the type"
+		}
+		d := b.diags.Errorf(p.Pos, msg, p.KeyString())
 		for _, q := range append([]*analysis.Provider{p}, dups...) {
 			d.Details = append(d.Details, fmt.Sprintf("%s at %s", q.Name(), q.Pos))
 		}
 	}
 }
 
-// lookup returns the vertex of the provider of t, or -1.
-func (b *builder) lookup(t types.Type) int {
+// lookup returns the vertex of the provider of t with the given identifier
+// ("" for the default module), or -1.
+func (b *builder) lookup(t types.Type, name string) int {
 	for i, p := range b.providers {
-		if types.Identical(p.Type, t) {
+		if p.Named == name && types.Identical(p.Type, t) {
 			return i
 		}
 	}
 	return -1
 }
 
+// namedOf returns the providers of t that have an identifier.
+func (b *builder) namedOf(t types.Type) []*analysis.Provider {
+	var out []*analysis.Provider
+	for _, p := range b.providers {
+		if p.Named != "" && types.Identical(p.Type, t) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 // link adds one edge per parameter of the consumer vertex and returns the
-// providers of those parameters.
-func (b *builder) link(from int, params []*types.Var, consumer string) []*analysis.Provider {
+// providers of those parameters. names holds the identifier each parameter
+// asks for, "" for the default module.
+func (b *builder) link(from int, params []*types.Var, names []string, consumer string) []*analysis.Provider {
 	deps := make([]*analysis.Provider, 0, len(params))
-	for _, v := range params {
-		to := b.lookup(v.Type())
+	for i, v := range params {
+		name := ""
+		if i < len(names) {
+			name = names[i]
+		}
+		to := b.lookup(v.Type(), name)
 		if to < 0 {
-			b.reportMissing(v, consumer)
+			b.reportMissing(v, name, consumer)
 			deps = append(deps, nil)
 			continue
 		}
@@ -160,13 +187,38 @@ func (b *builder) link(from int, params []*types.Var, consumer string) []*analys
 	return deps
 }
 
-func (b *builder) reportMissing(v *types.Var, consumer string) {
+func (b *builder) reportMissing(v *types.Var, ident, consumer string) {
 	pos := b.posOf(v)
 	want := analysis.TypeString(v.Type())
 	name := v.Name()
 	if name == "" || name == "_" {
 		name = "#" + fmt.Sprint(b.paramIndex(v))
 	}
+	named := b.namedOf(v.Type())
+	idents := make([]string, len(named))
+	for i, p := range named {
+		idents[i] = p.Named
+	}
+
+	if ident != "" {
+		d := b.diags.Errorf(pos, "no provider for %s named %q, required by parameter %s of %s", want, ident, name, consumer)
+		if len(idents) > 0 {
+			d.Details = append(d.Details, fmt.Sprintf("named providers of %s: %s", want, strings.Join(idents, ", ")))
+		}
+		if b.lookup(v.Type(), "") >= 0 {
+			d.Details = append(d.Details, fmt.Sprintf("%s also has a default provider; remove %s from //newman:inject to use it", want, name))
+		}
+		d.Details = append(d.Details, fmt.Sprintf("declare a constructor that returns %s with //newman:named %s above it", want, ident))
+		return
+	}
+	if len(named) > 0 {
+		d := b.diags.Errorf(pos, "no default provider for %s, required by parameter %s of %s", want, name, consumer)
+		d.Details = append(d.Details,
+			fmt.Sprintf("%s has named providers %s: choose one with //newman:inject %s=<name>", want, strings.Join(idents, ", "), name),
+			fmt.Sprintf("or declare a constructor that returns %s without //newman:named", want))
+		return
+	}
+
 	d := b.diags.Errorf(pos, "no provider for %s, required by parameter %s of %s", want, name, consumer)
 	for _, p := range b.providers {
 		switch {
@@ -236,7 +288,7 @@ func (b *builder) warnCaptive(g *Graph) {
 		for _, dep := range g.Deps[p] {
 			if dep.Scope == newman.ScopeFactory {
 				b.diags.Warnf(p.Pos, "singleton %s depends on factory %s; it will keep a single %s for its whole life",
-					p.Name(), dep.Name(), dep.TypeString())
+					p.Name(), dep.Name(), dep.KeyString())
 			}
 		}
 	}
@@ -247,7 +299,7 @@ func (b *builder) label(id int) string {
 		return analysis.ApplicationName
 	}
 	p := b.providers[id]
-	return fmt.Sprintf("%s (%s, %s)", p.TypeString(), p.Name(), p.Scope)
+	return fmt.Sprintf("%s (%s, %s)", p.KeyString(), p.Name(), p.Scope)
 }
 
 func (b *builder) pos(id int) token.Position {
@@ -290,7 +342,7 @@ func isPointerTo(ptr, elem types.Type) bool {
 }
 
 func vertexAttrs(p *analysis.Provider) []func(*graph.VertexProperties) {
-	label := fmt.Sprintf(`%s\n%s (%s)`, p.TypeString(), p.Name(), p.Scope)
+	label := fmt.Sprintf(`%s\n%s (%s)`, p.KeyString(), p.Name(), p.Scope)
 	attrs := []func(*graph.VertexProperties){
 		graph.VertexAttribute("label", strings.ReplaceAll(label, `"`, `\"`)),
 		graph.VertexAttribute("shape", "box"),

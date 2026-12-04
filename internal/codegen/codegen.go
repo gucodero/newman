@@ -7,7 +7,8 @@
 //     newman.Lazy field and built on first use; factory modules call their
 //     constructor on every resolution.
 //   - newmanInstance: a sync.OnceValue that creates the modules and registers
-//     each of them in a *newman.Container the first time it is needed.
+//     each of them in a *newman.Container the first time it is needed, with
+//     newman.Bind or, for modules marked with //newman:named, newman.BindNamed.
 //   - newmanContainer(): the container, for newman.Resolve[T].
 //   - runApp(app): resolves the parameters of NewmanApplication by calling the
 //     typed module methods directly (no reflection) and invokes app.
@@ -174,7 +175,11 @@ func (gen *generator) writeInstance() {
 		if m.p.Scope == newman.ScopeSingleton {
 			scope = "ScopeSingleton"
 		}
-		gen.printf("%s.Bind[%s](m.container, %s.%s, m.%s)\n", nm, gen.typ(m.p.Type), nm, scope, m.method)
+		if m.p.Named != "" {
+			gen.printf("%s.BindNamed[%s](m.container, %q, %s.%s, m.%s)\n", nm, gen.typ(m.p.Type), m.p.Named, nm, scope, m.method)
+		} else {
+			gen.printf("%s.Bind[%s](m.container, %s.%s, m.%s)\n", nm, gen.typ(m.p.Type), nm, scope, m.method)
+		}
 	}
 	gen.printf("return m\n})\n\n")
 }
@@ -224,7 +229,11 @@ func (gen *generator) writeRunApp() {
 func (gen *generator) writeModule(m *module) {
 	p := m.p
 	t := gen.typ(p.Type)
-	gen.printf("// %s provides %s (%s) using %s.\n", m.method, t, p.Scope, p.Name())
+	key := t
+	if p.Named != "" {
+		key = fmt.Sprintf("%s named %q", t, p.Named)
+	}
+	gen.printf("// %s provides %s (%s) using %s.\n", m.method, key, p.Scope, p.Name())
 	body := m.method
 	if m.field != "" {
 		gen.printf("func (m *newmanModules) %s() (%s, error) {\n", m.method, t)

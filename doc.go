@@ -34,6 +34,21 @@
 //		}
 //	}
 //
+// # Several instances of a type
+//
+// A type has at most one default constructor plus any number of named ones,
+// marked with the //newman:named directive right above the constructor.
+// Consumers receive the default module unless they choose a named one with
+// //newman:inject <parameter>=<name>:
+//
+//	//newman:named replica
+//	func NewReplicaDBSingleton(cfg *Config) (*sql.DB, error)
+//
+//	//newman:inject db=replica
+//	func NewReportFactory(db *sql.DB) *Report
+//
+// At run time, named modules are resolved with [ResolveNamed].
+//
 // # Generating
 //
 // Add a go:generate directive to the package that declares NewmanApplication:

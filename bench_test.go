@@ -20,8 +20,9 @@ var benchSink any
 
 func newBenchDB() (*benchDB, error) { return &benchDB{dsn: "memory://bench"}, nil }
 
-// benchContainer returns a container with a built singleton (*benchDB) and a
-// factory (*benchService) that depends on it.
+// benchContainer returns a container with a built default singleton
+// (*benchDB), a built named one ("replica") and a factory (*benchService) that
+// depends on the default singleton.
 func benchContainer() *newman.Container {
 	c := newman.NewContainer()
 	newman.RegisterSingleton(c, newBenchDB)
@@ -32,7 +33,9 @@ func benchContainer() *newman.Container {
 		}
 		return &benchService{db: db}, nil
 	})
+	newman.RegisterSingletonNamed(c, "replica", newBenchDB)
 	newman.MustResolve[*benchDB](c)
+	newman.MustResolveNamed[*benchDB](c, "replica")
 	return c
 }
 
@@ -94,6 +97,32 @@ func BenchmarkResolveSingletonParallel(b *testing.B) {
 		var v *benchDB
 		for pb.Next() {
 			v, _ = newman.Resolve[*benchDB](c)
+		}
+		_ = v
+	})
+}
+
+// BenchmarkResolveNamed resolves an already built named singleton.
+func BenchmarkResolveNamed(b *testing.B) {
+	c := benchContainer()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		v, _ := newman.ResolveNamed[*benchDB](c, "replica")
+		benchSink = v
+	}
+}
+
+// BenchmarkResolveNamedParallel is BenchmarkResolveNamed from every core at
+// once.
+func BenchmarkResolveNamedParallel(b *testing.B) {
+	c := benchContainer()
+	b.ReportAllocs()
+	b.ResetTimer()
+	b.RunParallel(func(pb *testing.PB) {
+		var v *benchDB
+		for pb.Next() {
+			v, _ = newman.ResolveNamed[*benchDB](c, "replica")
 		}
 		_ = v
 	})

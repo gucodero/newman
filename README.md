@@ -10,6 +10,9 @@ Inyector de dependencias para Go basado en **convención de nombres** y
 - Genera el cableado en `newman_gen.go`: los singletons son **lazy** y el
   entry point `runApp(NewmanApplication)` resuelve todo **sin reflection**.
 - Además, cualquier módulo se puede resolver por tipo con `newman.Resolve[T]`.
+- Un tipo puede tener **varias instancias**: una por defecto y otras con un
+  identificador (`//newman:named replica`), que los consumidores eligen con
+  `//newman:inject db=replica`.
 
 ```go
 func NewDBSingleton(cfg *Config) (*sql.DB, error)          // una sola instancia, creada al primer uso
@@ -30,6 +33,7 @@ func main() {
 - [Inicio rápido](#inicio-rápido)
 - [Convenciones](#convenciones)
 - [Factory vs Singleton](#factory-vs-singleton)
+- [Varias instancias del mismo tipo](#varias-instancias-del-mismo-tipo)
 - [Entry point: NewmanApplication y runApp](#entry-point-newmanapplication-y-runapp)
 - [Resolver por tipo: newman.Resolve](#resolver-por-tipo-newmanresolve)
 - [Errores detectados en generación](#errores-detectados-en-generación)
@@ -123,7 +127,8 @@ del código y vuelve a ejecutar `go generate` cada vez que cambies un constructo
 | Factory | `func New<Nombre>Factory(deps...) T` o `(T, error)` |
 | Singleton | `func New<Nombre>Singleton(deps...) T` o `(T, error)` |
 | Clave del módulo | El tipo de retorno `T`, exacto (`*Repo`, `Repo` y la interfaz `Store` son claves distintas) |
-| Dependencias | Los parámetros del constructor; cada tipo debe tener **exactamente un** proveedor |
+| Dependencias | Los parámetros del constructor; cada uno recibe el proveedor **por defecto** de su tipo (como máximo uno por tipo) o el que elija `//newman:inject` |
+| Instancias con identificador | `//newman:named <id>` encima del constructor: cero o más por tipo (ver [Varias instancias del mismo tipo](#varias-instancias-del-mismo-tipo)) |
 | Entry point | `func NewmanApplication(deps...)` o `func NewmanApplication(deps...) error` |
 
 Detalles:
@@ -154,6 +159,78 @@ para toda su vida; newman lo avisa con un *warning* (dependencia cautiva):
 ```
 main.go:9:6: newman: warning: singleton main.NewCacheSingleton depends on factory main.NewRequestFactory; it will keep a single *main.Request for its whole life
 ```
+
+## Varias instancias del mismo tipo
+
+Un tipo tiene **como máximo un** constructor por defecto y **cero o más** con
+identificador. El identificador se declara con la directiva `//newman:named`,
+en el comentario justo encima del constructor (sin línea en blanco, como
+`//go:generate`):
+
+```go
+func NewDBSingleton(cfg *Config) (*sql.DB, error)          // *sql.DB por defecto
+
+//newman:named replica
+func NewReplicaDBSingleton(cfg *Config) (*sql.DB, error)   // *sql.DB "replica"
+
+//newman:named analytics
+func NewAnalyticsDBFactory(cfg *Config) (*sql.DB, error)   // *sql.DB "analytics"
+```
+
+**Al generar**, un parámetro recibe la instancia por defecto de su tipo, salvo
+que el consumidor elija otra con `//newman:inject <parámetro>=<identificador>`.
+Sirve en constructores y en `NewmanApplication`; se pueden poner varios pares
+en una línea o varias líneas:
+
+```go
+//newman:inject read=replica
+func NewReportFactory(main *sql.DB, read *sql.DB) *Report   // main: por defecto; read: replica
+
+//newman:inject src=replica dst=analytics
+func NewmanApplication(src, dst *sql.DB) error
+```
+
+La elección se resuelve al generar: el código generado llama directo al método
+del constructor elegido, sin buscar nada en runtime.
+
+**En runtime**, con el container:
+
+```go
+replica, err := newman.ResolveNamed[*sql.DB](c, "replica")
+newman.MustResolveNamed[*sql.DB](c, "replica")
+newman.HasNamed[*sql.DB](c, "analytics")   // true, no construye nada
+newman.Names[*sql.DB](c)                   // [analytics replica]
+newman.Resolve[*sql.DB](c)                 // sólo la instancia por defecto
+```
+
+Reglas:
+
+- El identificador empieza con una letra y sigue con letras, dígitos, `_`, `-`
+  o `.` (`replica`, `eu-west`, `db.read`). Distingue mayúsculas.
+- Cada par tipo + identificador tiene un solo constructor. El mismo
+  identificador puede repetirse en tipos distintos.
+- `//newman:named` sólo va sobre constructores; `//newman:inject`, sobre
+  constructores y `NewmanApplication`. Los parámetros se nombran por su nombre,
+  así que un parámetro sin nombre (`_`) no se puede elegir.
+- Factory y singleton funcionan igual con o sin identificador.
+
+Errores que detecta `go generate`:
+
+```
+main.go:19:24: newman: no default provider for *main.DB, required by parameter db of main.NewServiceFactory
+	*main.DB has named providers replica: choose one with //newman:inject db=<name>
+	or declare a constructor that returns *main.DB without //newman:named
+main.go:22:23: newman: no provider for *main.Cache named "hot", required by parameter c of main.NewWorkerFactory
+	*main.Cache also has a default provider; remove c from //newman:inject to use it
+	declare a constructor that returns *main.Cache with //newman:named hot above it
+main.go:10:1: newman: unknown directive //newman:nmed; did you mean //newman:named?
+main.go:19:1: newman: //newman:named must be in the doc comment of a function, right above it (no blank line in between)
+main.go:26:1: newman: //newman:inject refers to parameter x; constructor main.NewEFactory has parameters a
+```
+
+También: identificadores duplicados o inválidos, directivas mal formadas,
+`// newman:named` con espacio (Go no lo trata como directiva) y directivas
+sobre funciones que no son constructores.
 
 ## Entry point: NewmanApplication y runApp
 
@@ -194,6 +271,8 @@ svc := newman.MustResolve[*service.Report](c) // panic si falla
 
 newman.Has[*service.Report](c)                 // true, no construye nada
 newman.ScopeOf[*service.Report](c)             // newman.ScopeFactory, true
+
+replica := newman.MustResolveNamed[database.DB](c, "replica") // instancia con identificador
 ```
 
 `Resolve` usa reflection **sólo** para buscar el tipo en el mapa
@@ -241,7 +320,7 @@ main.go:17:33: newman: no provider for *main.Config, required by parameter c of 
 **Proveedores duplicados**:
 
 ```
-main.go:5:6: newman: multiple providers for *main.DB; a type must have exactly one constructor
+main.go:5:6: newman: multiple providers for *main.DB; a type must have at most one default constructor; give the others an identifier with //newman:named <name>
 	main.NewDBSingleton at main.go:5:6
 	main.NewDatabaseFactory at main.go:7:6
 ```
@@ -384,19 +463,24 @@ db, err := newman.Resolve[Database](c)
 | `RegisterSingleton[T](c, func() (T, error))` | Registra un singleton lazy |
 | `Bind[T](c, scope, func() (T, error))` | Registra tal cual, sin cache (lo usa el código generado) |
 | `Infallible(func() T)` | Adapta un constructor sin error |
-| `Resolve[T](c)` / `MustResolve[T](c)` | Resuelve por tipo |
+| `Resolve[T](c)` / `MustResolve[T](c)` | Resuelve la instancia por defecto de un tipo |
 | `Has[T](c)` / `ScopeOf[T](c)` / `c.Types()` | Introspección sin construir nada |
+| `RegisterFactoryNamed[T](c, id, fn)` / `RegisterSingletonNamed[T](c, id, fn)` / `BindNamed[T](c, id, scope, fn)` | Igual, para una instancia con identificador |
+| `ResolveNamed[T](c, id)` / `MustResolveNamed[T](c, id)` | Resuelve una instancia con identificador |
+| `HasNamed[T](c, id)` / `ScopeOfNamed[T](c, id)` / `Names[T](c)` | Introspección de las instancias con identificador |
 | `Lazy[T]` | Holder lazy thread-safe que no cachea errores |
 
-Registrar dos veces el mismo tipo provoca `panic` (un tipo, un proveedor).
+Registrar dos veces la instancia por defecto de un tipo, o dos veces el mismo
+identificador de un tipo, provoca `panic`.
 
 ## Reglas y limitaciones
 
-- **Un proveedor por tipo exacto.** No hay *auto-binding* de interfaces: si un
-  consumidor pide `Store`, algún constructor debe devolver `Store`. Los hints
-  de error te dicen qué implementación existe.
-- Para dos valores del mismo tipo subyacente (p. ej. dos `string`), declara
-  tipos distintos: `type DSN string`, `type APIKey string`.
+- **Un proveedor por defecto por tipo exacto**, más los que tengan
+  identificador. No hay *auto-binding* de interfaces: si un consumidor pide
+  `Store`, algún constructor debe devolver `Store`. Los hints de error te dicen
+  qué implementación existe.
+- Para dos valores del mismo tipo (p. ej. dos `string` o dos `*sql.DB`), usa
+  identificadores (`//newman:named`) o tipos distintos (`type DSN string`).
 - Sin constructores genéricos ni variádicos.
 - No hay funciones de limpieza (`Close`) gestionadas por newman: ciérralas tú
   en `NewmanApplication`.
@@ -422,18 +506,18 @@ internal/diag/          diagnósticos estilo compilador
 examples/               ejemplos ejecutables
 ```
 
-Detalle del diseño en [PLAN.md](PLAN.md).
-
 ## Ejemplos y pruebas
 
 - [examples/basic](examples/basic): un paquete, interfaz, singletons, factory, `Resolve`.
 - [examples/multipkg](examples/multipkg): varios paquetes, constructores con
   error, choque de nombres de paquetes (`transport/http` vs `net/http`),
-  constructores con el mismo nombre, laziness observable.
+  constructores con el mismo nombre, laziness observable y una segunda base de
+  datos con identificador (`replica`) que usa el repositorio de órdenes.
 - [internal/generator/testdata](internal/generator/testdata): un fixture por
   caso de error (ciclo, auto-ciclo, faltante, duplicado, firmas inválidas,
   no exportados, dos aplicaciones, identificadores reservados, archivo generado
-  obsoleto, colisiones de imports, dependencia cautiva).
+  obsoleto, colisiones de imports, dependencia cautiva, instancias con
+  identificador y directivas mal escritas).
 
 ```sh
 go generate ./examples/...     # regenera los ejemplos
