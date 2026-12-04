@@ -621,9 +621,25 @@ open bench/index.html   # gráficos del cambio y del historial de cada benchmark
 ```
 
 Mide el runtime (`Lazy`, `Resolve`, registro) y un grafo con forma de servicio
-real cableado con código generado, frente al mismo grafo cableado a mano. Cada
-ejecución se compara con la anterior (mediana y prueba U de Mann-Whitney) y se
-guarda en `bench/results/`. Detalles y opciones en [bench/README.md](bench/README.md).
+real (10 constructores) cableado con código generado, frente al mismo grafo
+cableado a mano y con wire, dig, fx y samber/do. Cada ejecución se compara con
+la anterior (mediana y prueba U de Mann-Whitney) y se guarda en
+`bench/results/`. Detalles, opciones y las diferencias de semántica entre
+librerías en [bench/README.md](bench/README.md).
+
+Mediana por operación en un Apple M5 Pro (Go 1.26):
+
+| | newman | a mano | wire | samber/do | dig | fx |
+|---|---|---|---|---|---|---|
+| Arranque en frío | 181 ns | 130 ns | 90 ns | 17 µs | 39 µs | 87 µs |
+| Por petición | 78 ns² | 76 ns | 52 ns¹ | 3.9 µs | — | — |
+| Resolver un singleton | 8.1 ns | — | — | 138 ns | 637 ns | — |
+| Resolver un singleton, 18 núcleos | 0.63 ns | — | — | 231 ns | 256 ns | — |
+
+¹ wire comparte los servicios por petición entre sus consumidores, así que
+construye menos objetos. dig y fx no tienen factories.
+² Con un `newman.Provider[*Handler]` en un servidor singleton; con
+`newman.Resolve` se suman ~8 ns de búsqueda.
 
 ## Licencia
 

@@ -83,3 +83,42 @@ func TestCompare(t *testing.T) {
 		t.Errorf("Faster change = %f, want -0.2", d.Change)
 	}
 }
+
+func TestLibrary(t *testing.T) {
+	tests := []struct {
+		r        Result
+		scenario string
+		lib      string
+		ok, ours bool
+	}{
+		{Result{Pkg: compareDir, Name: "ColdStart/dig"}, "ColdStart", "dig", true, false},
+		{Result{Pkg: compareDir, Name: "Request/newman"}, "Request", "newman", true, true},
+		{Result{Pkg: ".", Name: "LazyGet"}, "", "", false, true},
+		{Result{Pkg: "bench/app", Name: "RunApp"}, "", "", false, true},
+	}
+	for _, tt := range tests {
+		scenario, lib, ok := tt.r.Library()
+		if scenario != tt.scenario || lib != tt.lib || ok != tt.ok || tt.r.Ours() != tt.ours {
+			t.Errorf("%s %s: got (%q, %q, %v, ours %v)", tt.r.Pkg, tt.r.Name, scenario, lib, ok, tt.r.Ours())
+		}
+	}
+	if got := (&Result{Pkg: compareDir, Name: "Request/do", Procs: 18}).Label(); got != "comparación · Request/do (18 CPU)" {
+		t.Errorf("label = %q", got)
+	}
+}
+
+func TestRelative(t *testing.T) {
+	for _, tt := range []struct {
+		ns, self float64
+		want     string
+	}{
+		{800, 8, "100× más lento"},
+		{12, 8, "1.5× más lento"},
+		{4, 8, "2.0× más rápido"},
+		{0, 8, "?"},
+	} {
+		if got := relative(tt.ns, tt.self, false); got != tt.want {
+			t.Errorf("relative(%v, %v) = %q, want %q", tt.ns, tt.self, got, tt.want)
+		}
+	}
+}

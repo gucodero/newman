@@ -127,6 +127,20 @@
   .mini svg { display: block; width: 100%; overflow: visible; }
   .mini svg text { fill: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
 
+  /* Libraries: one panel per scenario, newman highlighted. */
+  .libs { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 12px; }
+  .libs .mini h3 { margin-bottom: 2px; }
+  .libs .mini .sub { font-size: 12px; margin-bottom: 8px; }
+  .lib-row { display: grid; grid-template-columns: 86px 1fr 150px; gap: 10px; align-items: center; min-height: 26px;
+    border-radius: 6px; padding: 0 6px; margin: 0 -6px; outline: none; }
+  .lib-row:hover, .lib-row:focus-visible { background: var(--hover); }
+  .lib-row.self .lib-name { font-weight: 600; }
+  .lib-track { height: 12px; }
+  .lib-bar { height: 12px; min-width: 2px; border-radius: 0 4px 4px 0; background: var(--neutral); }
+  .lib-row.self .lib-bar { background: var(--series-1); }
+  .lib-val { font-size: 12px; color: var(--text-secondary); white-space: nowrap; }
+  .lib-val strong { color: var(--text-primary); font-weight: 600; }
+  .notes { margin: 12px 0 0; padding-left: 18px; color: var(--text-secondary); font-size: 12px; }
   details { margin-top: 16px; }
   summary { cursor: pointer; color: var(--text-secondary); }
 
@@ -187,7 +201,11 @@ function svg(tag, attrs) {
 }
 
 const keyOf = r => `${r.pkg} ${r.name} -${r.procs}`;
-const pkgLabel = p => (p === "." ? "runtime" : p);
+const COMPARE_PKG = "bench/compare";
+// ours: newman's own benchmarks. The other libraries of bench/compare only
+// appear in "Frente a otras librerías", not as regressions nor in the history.
+const ours = r => r.pkg !== COMPARE_PKG || r.name.endsWith("/newman");
+const pkgLabel = p => (p === "." ? "runtime" : p === COMPARE_PKG ? "comparación" : p);
 const nameLabel = r => r.name + (r.procs > 1 ? ` (${r.procs} CPU)` : "");
 
 function median(xs) {
@@ -322,12 +340,14 @@ function render() {
 
   const pkgs = [...new Set(RUNS.flatMap(r => r.results.map(x => x.pkg)))].sort();
   const inPkg = r => !state.pkg || r.pkg === state.pkg;
+  const oursInPkg = r => inPkg(r) && ours(r);
 
   app.replaceChildren(
     renderFilters(pkgs),
     ...renderNotices(base, cur),
-    ...renderComparison(base, cur, inPkg),
-    renderHistory(inPkg),
+    ...renderComparison(base, cur, oursInPkg),
+    renderLibraries(cur, inPkg),
+    renderHistory(oursInPkg),
     renderRuns(),
   );
 }
@@ -443,6 +463,78 @@ function renderComparison(base, cur, inPkg) {
       })))),
   );
   return [kpis, bars, table];
+}
+
+// ---------- other libraries ----------
+
+const SCENARIOS = {
+  ColdStart: ["Arranque en frío", "Construir todo el grafo desde cero, con lo que cada librería necesite antes (crear su contenedor, registrar el grafo): lo que paga la primera petición del proceso."],
+  Request: ["Por petición", "Construir el handler y sus servicios por petición, con los singletons ya construidos."],
+  RequestParallel: ["Por petición, en paralelo", "Lo mismo, desde todas las goroutines a la vez."],
+  ResolveSingleton: ["Resolver un singleton", "Pedirle al contenedor un singleton ya construido."],
+  ResolveSingletonParallel: ["Resolver un singleton, en paralelo", "Lo mismo, desde todas las goroutines a la vez."],
+};
+const SELF = "newman";
+
+function times(x) { return (x < 10 ? x.toFixed(1) : Math.round(x)) + "×"; }
+function relative(ns, self) {
+  if (!self || !ns) return "";
+  return ns >= self ? `${times(ns / self)} más lento` : `${times(self / ns)} más rápido`;
+}
+
+// One panel per scenario of bench/compare in the compared run: a bar per
+// library on a linear scale, fastest first, newman in the accent color.
+function renderLibraries(cur, inPkg) {
+  const groups = new Map();
+  for (const r of cur.results) {
+    if (r.pkg !== COMPARE_PKG || !inPkg(r)) continue;
+    const [scenario, lib] = r.name.split("/");
+    // With one core a *Parallel benchmark repeats the sequential one.
+    if (!lib || (scenario.endsWith("Parallel") && r.procs === 1)) continue;
+    const key = `${scenario} -${r.procs}`;
+    if (!groups.has(key)) groups.set(key, { scenario, procs: r.procs, rows: [] });
+    groups.get(key).rows.push({ lib, r, ns: median(r.ns) });
+  }
+  if (!groups.size) return null;
+
+  const panels = [...groups.values()].map(g => {
+    g.rows.sort((a, b) => a.ns - b.ns);
+    const max = Math.max(...g.rows.map(x => x.ns));
+    const self = (g.rows.find(x => x.lib === SELF) || {}).ns;
+    const [title, desc] = SCENARIOS[g.scenario] || [g.scenario, ""];
+    return el("div", { class: "mini" },
+      el("h3", { text: title + (g.procs > 1 ? ` · ${g.procs} CPU` : "") }),
+      el("p", { class: "sub", text: desc }),
+      g.rows.map(x => {
+        const isSelf = x.lib === SELF;
+        const rel = isSelf ? "" : relative(x.ns, self);
+        const tipBuild = () => [
+          el("div", { class: "t-title", text: `${title}${g.procs > 1 ? ` · ${g.procs} CPU` : ""} · ${x.lib}` }),
+          el("div", { class: "t-row" }, el("strong", { class: "num", text: fmtNs(x.ns) }), el("span", { text: rel || "referencia" })),
+          el("div", { class: "num", text: `${median(x.r.allocs)} allocs/op · ${median(x.r.bytes)} B/op · ${spread(x.r.ns)}` }),
+        ];
+        return el("div", {
+          class: "lib-row" + (isSelf ? " self" : ""), tabindex: "0",
+          "aria-label": `${x.lib}: ${fmtNs(x.ns)}${rel ? ", " + rel : ""}`,
+          onpointermove: e => showTip(e, tipBuild), onpointerleave: hideTip,
+          onfocus: e => showTip(e.currentTarget, tipBuild), onblur: hideTip,
+        },
+          el("span", { class: "lib-name", text: x.lib }),
+          el("div", { class: "lib-track" }, el("div", { class: "lib-bar", style: `width:${(x.ns / max) * 100}%` })),
+          el("span", { class: "lib-val num" }, el("strong", { text: fmtNs(x.ns) }), rel ? " · " + rel : ""));
+      }));
+  });
+
+  return el("section", {},
+    el("h2", { class: "grid-title", text: "Frente a otras librerías" }),
+    el("p", { class: "sub", style: "margin-bottom:12px", text: `Mismo grafo y mismos constructores, en la ejecución comparada (${runName(cur)}). Mediana de ns/op; menos es mejor.` }),
+    el("div", { class: "libs" }, panels),
+    el("ul", { class: "notes" },
+      el("li", { text: "handwritten: el grafo cableado a mano, con la misma semántica que newman. Es el mínimo posible." }),
+      el("li", { text: "wire: también genera código, pero construye cada tipo una vez por llamada al inyector; por petición comparte un servicio de usuarios y un contexto, así que hace menos trabajo (4 asignaciones frente a 7)." }),
+      el("li", { text: "dig y fx no tienen factories (todo es singleton), así que no aparecen en «Por petición»; fx solo resuelve valores al arrancar." }),
+      el("li", { text: "do (samber/do v2): factories con ProvideTransient, la misma semántica que newman." })),
+  );
 }
 
 // Small multiples: median ns/op of each benchmark across every run, with the

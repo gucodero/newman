@@ -13,6 +13,8 @@ package app
 import (
 	"errors"
 	"sync/atomic"
+
+	"github.com/gucodero/newman"
 )
 
 // Config is the application configuration.
@@ -123,6 +125,20 @@ type Handler struct {
 func NewHandlerFactory(users *UserService, orders *OrderService, log Logger) *Handler {
 	return &Handler{users: users, orders: orders, log: log}
 }
+
+// Server is a singleton that builds a Handler per request through a
+// newman.Provider, without a container.
+type Server struct {
+	newHandler newman.Provider[*Handler]
+}
+
+// NewServerSingleton creates the server.
+func NewServerSingleton(newHandler newman.Provider[*Handler]) *Server {
+	return &Server{newHandler: newHandler}
+}
+
+// Handle builds the handler of a request.
+func (s *Server) Handle() (*Handler, error) { return s.newHandler() }
 
 // NewmanApplication is the entry point resolved by the generated runApp.
 func NewmanApplication(h *Handler) error {

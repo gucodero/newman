@@ -7,7 +7,10 @@
 //
 // Every run executes `go test -bench` on the runtime package and on
 // bench/app (the generated wiring) with -count samples per benchmark, plus a
-// second pass of the *Parallel benchmarks with -procs cores. The samples are
+// second pass of the *Parallel benchmarks with -procs cores. Unless -compare
+// is false, it also runs bench/compare, a separate module that wires the same
+// graph with other dependency injection libraries, and prints how newman
+// compares with them. The samples are
 // compared with the base run (by default, the previous one) using the median
 // and a Mann-Whitney U test, as benchstat does, and the run is appended to
 // bench/results/history.json. bench/results/data.js holds the same history
@@ -35,7 +38,14 @@ import (
 	"time"
 )
 
-const modulePath = "github.com/gucodero/newman"
+const (
+	modulePath = "github.com/gucodero/newman"
+	// compareDir holds the module that measures other libraries. Its
+	// benchmarks are named <Scenario>/<library>.
+	compareDir = "bench/compare"
+	// compareSelf is the library name of newman in compareDir.
+	compareSelf = "newman"
+)
 
 // History is the content of bench/results/history.json.
 type History struct {
@@ -77,8 +87,11 @@ func (r *Result) Key() string { return fmt.Sprintf("%s %s -%d", r.Pkg, r.Name, r
 // Label is the name shown to people.
 func (r *Result) Label() string {
 	pkg := r.Pkg
-	if pkg == "." {
+	switch pkg {
+	case ".":
 		pkg = "runtime"
+	case compareDir:
+		pkg = "comparación"
 	}
 	label := pkg + " · " + r.Name
 	if r.Procs > 1 {
@@ -87,12 +100,31 @@ func (r *Result) Label() string {
 	return label
 }
 
+// Library returns the scenario and the library of a benchmark of compareDir,
+// and ok = false for newman's own benchmarks.
+func (r *Result) Library() (scenario, lib string, ok bool) {
+	if r.Pkg != compareDir {
+		return "", "", false
+	}
+	scenario, lib, ok = strings.Cut(r.Name, "/")
+	return scenario, lib, ok
+}
+
+// Ours reports whether the benchmark measures newman, as opposed to another
+// library of compareDir. Only these are compared with the base run, so only
+// they count as regressions for -fail.
+func (r *Result) Ours() bool {
+	_, lib, ok := r.Library()
+	return !ok || lib == compareSelf
+}
+
 type options struct {
 	count     int
 	benchtime string
 	bench     string
 	procs     int
 	pkgs      string
+	compare   bool
 	label     string
 	base      string
 	threshold float64
@@ -109,6 +141,7 @@ func main() {
 	flag.StringVar(&o.bench, "bench", ".", "expresión regular de los benchmarks a correr")
 	flag.IntVar(&o.procs, "procs", runtime.NumCPU(), "núcleos para los benchmarks *Parallel (0 = no correrlos en paralelo)")
 	flag.StringVar(&o.pkgs, "pkgs", ". ./bench/app", "paquetes, separados por espacios")
+	flag.BoolVar(&o.compare, "compare", true, "medir también otras librerías de inyección con el mismo grafo (módulo "+compareDir+")")
 	flag.StringVar(&o.label, "label", "", "nota para identificar esta ejecución (p. ej. \"Lazy inlineable\")")
 	flag.StringVar(&o.base, "base", "", "ejecución con la que comparar: id, commit o label (por defecto, la anterior)")
 	flag.Float64Var(&o.threshold, "threshold", 10, "cambio mínimo, en %, para considerar una mejora o un empeoramiento")
@@ -147,8 +180,19 @@ func run(o options) error {
 	cur.Commit, cur.Dirty = gitState(root)
 	cur.Go = goVersion(root)
 
-	pkgs := strings.Fields(o.pkgs)
-	fmt.Fprintf(os.Stderr, "Corriendo benchmarks (%d muestras de %s) en %s…\n", o.count, o.benchtime, strings.Join(pkgs, " "))
+	// Each job is one `go test` invocation: compareDir is another module, so
+	// it runs from its own directory.
+	type job struct {
+		dir  string
+		pkgs []string
+	}
+	jobs := []job{{root, strings.Fields(o.pkgs)}}
+	names := o.pkgs
+	if o.compare {
+		jobs = append(jobs, job{filepath.Join(root, filepath.FromSlash(compareDir)), []string{"."}})
+		names += " " + compareDir
+	}
+	fmt.Fprintf(os.Stderr, "Corriendo benchmarks (%d muestras de %s) en %s…\n", o.count, o.benchtime, names)
 	samples := map[string]*Result{}
 	var order []string
 	collect := func(rs []Result) {
@@ -166,27 +210,31 @@ func run(o options) error {
 		}
 	}
 
-	rs, cpu, err := goTest(root, o, o.bench, 1, pkgs)
-	if err != nil {
-		return err
-	}
-	cur.CPU = cpu
-	collect(rs)
-	if o.procs > 1 {
-		pattern, filter := o.bench, false
-		if pattern == "." {
-			pattern = "Parallel"
-		} else {
-			filter = true
-		}
-		rs, _, err := goTest(root, o, pattern, o.procs, pkgs)
+	for _, j := range jobs {
+		rs, cpu, err := goTest(j.dir, o, o.bench, 1, j.pkgs)
 		if err != nil {
 			return err
 		}
-		if filter {
-			rs = keepParallel(rs)
+		if cpu != "" {
+			cur.CPU = cpu
 		}
 		collect(rs)
+		if o.procs > 1 {
+			pattern, filter := o.bench, false
+			if pattern == "." {
+				pattern = "Parallel"
+			} else {
+				filter = true
+			}
+			rs, _, err := goTest(j.dir, o, pattern, o.procs, j.pkgs)
+			if err != nil {
+				return err
+			}
+			if filter {
+				rs = keepParallel(rs)
+			}
+			collect(rs)
+		}
 	}
 	if len(order) == 0 {
 		return errors.New("no se ejecutó ningún benchmark; revisa -bench y -pkgs")
@@ -206,6 +254,7 @@ func run(o options) error {
 	} else {
 		regressions = printComparison(*base, cur, o)
 	}
+	printLibraries(cur)
 
 	if !o.noSave {
 		history.Runs = append(history.Runs, cur)
@@ -231,14 +280,14 @@ var (
 	procsTail = regexp.MustCompile(`-(\d+)$`)
 )
 
-// goTest runs the benchmarks matching pattern with GOMAXPROCS procs and
-// returns one Result per sample line, printing progress to stderr.
-func goTest(root string, o options, pattern string, procs int, pkgs []string) ([]Result, string, error) {
+// goTest runs, in dir, the benchmarks matching pattern with GOMAXPROCS procs
+// and returns one Result per sample line, printing progress to stderr.
+func goTest(dir string, o options, pattern string, procs int, pkgs []string) ([]Result, string, error) {
 	args := []string{"test", "-run", "^$", "-bench", pattern, "-benchmem",
 		"-count", strconv.Itoa(o.count), "-benchtime", o.benchtime, "-cpu", strconv.Itoa(procs)}
 	args = append(args, pkgs...)
 	cmd := exec.Command("go", args...)
-	cmd.Dir = root
+	cmd.Dir = dir
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.StdoutPipe()
@@ -377,7 +426,13 @@ func printComparison(base, cur Run, o options) int {
 			base.CPU, base.Go, cur.CPU, cur.Go)
 	}
 	fmt.Println()
-	deltas := Compare(base, cur, o.threshold, o.alpha)
+	// The other libraries of compareDir are shown by printLibraries, not here.
+	var deltas []Delta
+	for _, d := range Compare(base, cur, o.threshold, o.alpha) {
+		if d.Cur.Ours() {
+			deltas = append(deltas, d)
+		}
+	}
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "BENCHMARK\tANTES\tAHORA\tCAMBIO\tALLOCS\t")
 	counts := map[Verdict]int{}
@@ -408,6 +463,78 @@ func printComparison(base, cur Run, o options) int {
 		fmt.Println("Con menos de 5 muestras la prueba no puede detectar cambios: usa -count 6 o más.")
 	}
 	return counts[Worse]
+}
+
+// printLibraries prints, for every scenario of compareDir, each library next
+// to newman, fastest first.
+func printLibraries(cur Run) {
+	type row struct {
+		lib string
+		r   *Result
+	}
+	groups := map[string][]row{}
+	var order []string
+	for i := range cur.Results {
+		r := &cur.Results[i]
+		scenario, lib, ok := r.Library()
+		// With one core a *Parallel benchmark repeats the sequential one.
+		if !ok || (strings.HasSuffix(scenario, "Parallel") && r.Procs == 1) {
+			continue
+		}
+		if r.Procs > 1 {
+			scenario += fmt.Sprintf(" (%d CPU)", r.Procs)
+		}
+		if _, seen := groups[scenario]; !seen {
+			order = append(order, scenario)
+		}
+		groups[scenario] = append(groups[scenario], row{lib, r})
+	}
+	if len(order) == 0 {
+		return
+	}
+	fmt.Println("\nFrente a otras librerías (mismo grafo; detalles en bench/README.md):")
+	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "ESCENARIO\tLIBRERÍA\tNS/OP\tALLOCS\tB/OP\tFRENTE A NEWMAN\t")
+	for _, scenario := range order {
+		rows := groups[scenario]
+		sort.SliceStable(rows, func(i, j int) bool { return median(rows[i].r.Ns) < median(rows[j].r.Ns) })
+		self := 0.0
+		for _, rw := range rows {
+			if rw.lib == compareSelf {
+				self = median(rw.r.Ns)
+			}
+		}
+		for i, rw := range rows {
+			name := ""
+			if i == 0 {
+				name = scenario
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%.0f\t%.0f\t%s\t\n", name, rw.lib, formatNs(median(rw.r.Ns)),
+				median(rw.r.Allocs), median(rw.r.Bytes), relative(median(rw.r.Ns), self, rw.lib == compareSelf))
+		}
+	}
+	tw.Flush()
+}
+
+// relative describes ns against newman's ns.
+func relative(ns, self float64, isSelf bool) string {
+	switch {
+	case isSelf:
+		return "—"
+	case self <= 0 || ns <= 0:
+		return "?"
+	case ns >= self:
+		return fmt.Sprintf("%s más lento", times(ns/self))
+	default:
+		return fmt.Sprintf("%s más rápido", times(self/ns))
+	}
+}
+
+func times(x float64) string {
+	if x < 10 {
+		return fmt.Sprintf("%.1f×", x)
+	}
+	return fmt.Sprintf("%.0f×", x)
 }
 
 func printRun(cur Run) {

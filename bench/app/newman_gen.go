@@ -20,6 +20,7 @@ type newmanModules struct {
 	userRepositorySingletonLazy  newman.Lazy[*UserRepository]
 	loggerSingletonLazy          newman.Lazy[Logger]
 	orderRepositorySingletonLazy newman.Lazy[*OrderRepository]
+	serverSingletonLazy          newman.Lazy[*Server]
 	containerOnce                sync.Once
 	container                    *newman.Container
 }
@@ -49,6 +50,7 @@ func (m *newmanModules) register(*newman.Container) {
 	newman.Bind[*OrderRepository](m.container, newman.ScopeSingleton, m.orderRepositorySingleton)
 	newman.Bind[*OrderService](m.container, newman.ScopeFactory, m.orderServiceFactory)
 	newman.Bind[*Handler](m.container, newman.ScopeFactory, m.handlerFactory)
+	newman.Bind[*Server](m.container, newman.ScopeSingleton, m.serverSingleton)
 }
 
 // newmanContainer returns the container with every module, for use with
@@ -222,4 +224,14 @@ func (m *newmanModules) handlerFactory() (out *Handler, err error) {
 		return out, &newman.BuildError{Constructor: "app.NewOrderServiceFactory", Err: err}
 	}
 	return NewHandlerFactory(p3, p8, p1), nil
+}
+
+// serverSingleton provides *Server (singleton) using app.NewServerSingleton.
+func (m *newmanModules) serverSingleton() (*Server, error) {
+	return m.serverSingletonLazy.Get(m.buildServerSingleton)
+}
+
+// buildServerSingleton calls app.NewServerSingleton. It runs at most once successfully.
+func (m *newmanModules) buildServerSingleton() (out *Server, err error) {
+	return NewServerSingleton(m.handlerFactory), nil
 }
