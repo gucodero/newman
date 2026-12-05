@@ -52,6 +52,7 @@ func main() {
 - [Instalación](#instalación)
 - [Inicio rápido](#inicio-rápido)
 - [Convenciones](#convenciones)
+- [Otros nombres de constructor: newman.yaml](#otros-nombres-de-constructor-newmanyaml)
 - [Factory vs Singleton](#factory-vs-singleton)
 - [Singletons al arrancar: //newman:eager](#singletons-al-arrancar-newmaneager)
 - [Providers: resolver cuando se necesita](#providers-resolver-cuando-se-necesita)
@@ -181,6 +182,48 @@ Detalles:
 - Los constructores no exportados (`newClockSingleton`) se permiten sólo en el
   mismo paquete donde se genera `newman_gen.go`.
 - Los archivos `_test.go` no se analizan.
+- Un archivo `newman.yaml` puede declarar otros nombres de constructor (ver
+  [newman.yaml](#otros-nombres-de-constructor-newmanyaml)).
+
+## Otros nombres de constructor: newman.yaml
+
+Las convenciones ponen la vida en el nombre. Cuando un proyecto o un framework
+ya tiene sus propios nombres (`NewHTTPClient`, `NewUsersHandler`), un
+`newman.yaml` declara con reglas qué otras funciones son constructores y con
+qué vida, sin tocar newman:
+
+```yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/gucodero/newman/main/newman.schema.json
+version: 1
+rules:
+  - funcs: "New*Client"         # NewHTTPClient, NewStripeClient...
+    lifetime: singleton
+  - funcs: "New*Handler"
+    packages: "example.com/app/http/..."
+    lifetime: factory
+```
+
+- `funcs` es un patrón de [`path.Match`](https://pkg.go.dev/path#Match) para el
+  nombre de la función: `*` es cualquier texto, `?` un carácter y `[...]` una
+  clase. Empieza con `New`, y como en las convenciones, después de `New` va una
+  mayúscula, un dígito o `_`: `New*` no hace constructor a `Newsletter`.
+- `packages`, opcional, limita la regla a paquetes: una ruta de importación, un
+  patrón (`example.com/app/*`) o una ruta terminada en `/...` para ella y los
+  paquetes que tiene debajo.
+- `lifetime` es `singleton`, `factory` o `scoped`.
+- Una función que coincide con una regla es un constructor en todo lo demás:
+  las mismas firmas, directivas, reemplazos en pruebas (`newmanReplace(t).HTTPClient(fake)`)
+  y diagnósticos.
+- Las convenciones siguen activas. Una función que coincide con dos reglas, o
+  con una regla y una convención, es un error (NM602): newman no elige. Una
+  regla que no coincide con ninguna función es un aviso (NM603), y un archivo
+  mal escrito (clave desconocida, patrón inválido, vida que no existe), un
+  error (NM601) con la línea.
+- newman busca `newman.yaml` en el directorio donde corre y en sus padres, hasta
+  el que tiene `go.mod`; aplica el primero que encuentra. Con `//go:generate`,
+  donde corre es el directorio del paquete.
+- [`newman.schema.json`](newman.schema.json) describe el formato: con la línea
+  `yaml-language-server` del ejemplo, los editores lo validan y autocompletan.
 
 ## Factory vs Singleton
 
@@ -1083,13 +1126,14 @@ identificador de un tipo, provoca `panic`.
 ```
 newman/                 runtime (sólo stdlib): Container, Lazy[T], Bind, Resolve[T], Provider[T], Provider1..3, All[T], BuildError, CloseError
 cmd/newman/             CLI usada desde //go:generate
+internal/config/        lee newman.yaml (go.yaml.in/yaml/v3): reglas de constructores
 internal/analysis/      paso 1: go/packages + go/types → constructores, NewmanApplication y NewmanScope
 internal/depgraph/      paso 2: DAG con github.com/dominikbraun/graph (PreventCycles,
                         ShortestPath para reconstruir ciclos, StableTopologicalSort) y
                         el grafo en DOT, escrito en un orden fijo
 internal/codegen/       paso 3: genera newman_gen.go (módulos, container, runApp, scope) + gofmt
 internal/generator/     orquesta los tres pasos y elige el paquete de salida
-internal/diag/          diagnósticos estilo compilador
+internal/diag/          diagnósticos estilo compilador, con sus códigos y su documentación
 examples/               ejemplos ejecutables
 ```
 

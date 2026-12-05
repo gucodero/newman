@@ -1,0 +1,8 @@
+version: 1
+rules:
+  - funcs: "New*Client"
+    lifetime: singleton
+  - funcs: "NewHTTP*"
+    lifetime: factory
+  - funcs: "New*Singleton"
+    lifetime: factory

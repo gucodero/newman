@@ -1,0 +1,6 @@
+main.go:7:6: newman: main.NewHTTPClient matches 2 rules; a constructor must match one (NM602)
+	the rule funcs: "New*Client" at newman.yaml:3:5
+	the rule funcs: "NewHTTP*" at newman.yaml:5:5
+main.go:12:6: newman: main.NewDBSingleton matches 2 rules; a constructor must match one (NM602)
+	the convention New<Name>Singleton
+	the rule funcs: "New*Singleton" at newman.yaml:7:5

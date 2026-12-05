@@ -11,7 +11,8 @@ type Code string
 
 // The codes, by stage: NM0xx loading and output, NM1xx declarations, NM2xx
 // directives, NM3xx access from the output package, NM4xx the dependency
-// graph, NM5xx scopes and lifetimes, NM9xx bugs in newman.
+// graph, NM5xx scopes and lifetimes, NM6xx newman.yaml, NM9xx bugs in
+// newman.
 const (
 	CompileError     Code = "NM001"
 	NoPackages       Code = "NM002"
@@ -50,6 +51,9 @@ const (
 	EmptyCollection  Code = "NM408"
 	OutlivesScope    Code = "NM501"
 	Captive          Code = "NM502"
+	BadConfig        Code = "NM601"
+	RuleConflict     Code = "NM602"
+	UnusedRule       Code = "NM603"
 	Internal         Code = "NM901"
 )
 
@@ -384,6 +388,33 @@ conserva toda su vida, aunque la factory existe para crear una nueva cada vez.
 
 Si debe crear una por uso, pide ` + "`newman.Provider[T]`" + `; si una sola basta,
 convierte la factory en singleton.`},
+
+	{BadConfig, Error, "newman.yaml mal escrito", `
+` + "`newman.yaml`" + ` no es YAML válido, le falta ` + "`version: 1`" + `, o una regla tiene una
+clave desconocida, un patrón inválido o una vida que no existe. El mensaje
+apunta a la línea.
+
+Una regla tiene la forma:
+
+` + "```yaml" + `
+version: 1
+rules:
+  - funcs: "New*Client"                # patrón de path.Match; empieza con New
+    packages: "example.com/app/..."   # opcional
+    lifetime: singleton                # singleton, factory o scoped
+` + "```"},
+
+	{RuleConflict, Error, "Una función coincide con varias reglas", `
+Una función que sigue una convención (` + "`New<Name>Singleton`" + `…) o que coincide
+con dos reglas de ` + "`newman.yaml`" + ` tendría más de una vida, y newman no elige.
+
+Ajusta los patrones para que cada función coincida con una sola regla, o
+renombra la función.`},
+
+	{UnusedRule, Warning, "Una regla de newman.yaml no coincide con ninguna función", `
+Ninguna función de los paquetes escaneados coincide con el patrón. Suele ser
+un error de escritura en el patrón, o un paquete que no está en los patrones
+de newman.`},
 
 	{Internal, Error, "Error interno de newman", `
 newman encontró un estado que no debería ocurrir. Es un bug: repórtalo en

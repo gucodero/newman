@@ -1,0 +1,11 @@
+version: 2
+rules:
+  - funcs: "Make*Client"
+    lifetime: singleton
+  - funcs: "New[Client"
+    lifetime: forever
+  - lifetime: factory
+    scope: request
+  - funcs: "New*"
+    packages: "a/.../b"
+    lifetime: factory

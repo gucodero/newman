@@ -1,0 +1,1 @@
+newman.yaml:10:5: newman: warning: rule funcs: "New*Handler" of newman.yaml matches no function of the scanned packages (NM603)

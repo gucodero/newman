@@ -13,10 +13,10 @@ go test ./...
 
 ## Cómo está organizado
 
-`internal/analysis` (go/packages) → `internal/depgraph` (DAG) →
-`internal/codegen` (newman_gen.go), orquestados por `internal/generator`. Los
-diagnósticos viven en `internal/diag` y el CLI, en `cmd/newman`. La raíz es el
-paquete de runtime: solo librería estándar.
+`internal/config` (newman.yaml) → `internal/analysis` (go/packages) →
+`internal/depgraph` (DAG) → `internal/codegen` (newman_gen.go), orquestados
+por `internal/generator`. Los diagnósticos viven en `internal/diag` y el CLI,
+en `cmd/newman`. La raíz es el paquete de runtime: solo librería estándar.
 
 ## Reglas
 
@@ -38,6 +38,9 @@ paquete de runtime: solo librería estándar.
   la rechaza con un diagnóstico; no elige por el usuario.
 - **Refactors:** el código generado de todos los fixtures, ejemplos y el bench
   tiene que quedar igual. Compáralo con un binario compilado desde `main`.
+- **newman.yaml:** una clave nueva va en `internal/config`, en
+  `newman.schema.json` (`TestSchema` los compara) y en el README. Las claves
+  desconocidas son errores, nunca se ignoran.
 - **Idioma:** documentación (README, explicaciones de los códigos, este
   archivo) en español; código, comentarios, mensajes y tests en inglés.
 - **Go:** el mínimo es el de `go.mod`. Con cada versión nueva de Go, corre
