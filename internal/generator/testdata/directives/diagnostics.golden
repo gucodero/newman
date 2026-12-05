@@ -1,19 +1,19 @@
-main.go:10:1: newman: unknown directive //newman:nmed; did you mean //newman:named?
-main.go:13:1: newman: invalid identifier "Bad!" in //newman:named: use a letter followed by letters, digits, '_', '-' or '.'
-main.go:16:1: newman: "// newman:named spaced" is not a newman directive: write it with no space after //, as //newman:named spaced
-main.go:19:1: newman: //newman:named must be in the doc comment of a function, right above it (no blank line in between)
-main.go:23:1: newman: newman directives are only allowed on constructors (New<Name>Factory, New<Name>Singleton, New<Name>Scoped) and on NewmanApplication; helper is neither
-main.go:26:1: newman: //newman:inject refers to parameter x; constructor main.NewEFactory has parameters a
-main.go:29:1: newman: malformed "broken" in //newman:inject: use <parameter>=<name>
-main.go:32:1: newman: //newman:named is not allowed on NewmanApplication: it is not a module; use //newman:inject to choose the modules it receives
-main.go:48:1: newman: newman directives are not allowed on methods (NewGFactory)
-main.go:51:1: newman: //newman:named takes exactly one identifier: //newman:named <name>
-main.go:55:1: newman: duplicate //newman:named; a constructor provides a single module (already named "one")
-main.go:58:1: newman: //newman:inject needs at least one <parameter>=<name> pair
-main.go:61:1: newman: parameter a appears twice in //newman:inject
-main.go:64:1: newman: //newman:bind needs at least one interface type: //newman:bind <Interface>
-main.go:67:1: newman: //newman:arg needs at least one parameter: //newman:arg <parameter>
-main.go:71:1: newman: duplicate //newman:eager
-main.go:74:1: newman: unknown directive //newman:frobnicate; the directives are //newman:named, //newman:inject, //newman:eager, //newman:bind, //newman:arg
-main.go:79:1: newman: newman directives are only allowed on constructors (New<Name>Factory, New<Name>Singleton, New<Name>Scoped) and on NewmanApplication; init is neither
-main.go:82:1: newman: newman directives are only allowed on constructors (New<Name>Factory, New<Name>Singleton, New<Name>Scoped) and on NewmanApplication; _ is neither
+main.go:10:1: newman: unknown directive //newman:nmed; did you mean //newman:named? (NM201)
+main.go:13:1: newman: invalid identifier "Bad!" in //newman:named: use a letter followed by letters, digits, '_', '-' or '.' (NM202)
+main.go:16:1: newman: "// newman:named spaced" is not a newman directive: write it with no space after //, as //newman:named spaced (NM202)
+main.go:19:1: newman: //newman:named must be in the doc comment of a function, right above it (no blank line in between) (NM203)
+main.go:23:1: newman: newman directives are only allowed on constructors (New<Name>Factory, New<Name>Singleton, New<Name>Scoped) and on NewmanApplication; helper is neither (NM203)
+main.go:26:1: newman: //newman:inject refers to parameter x; constructor main.NewEFactory has parameters a (NM204)
+main.go:29:1: newman: malformed "broken" in //newman:inject: use <parameter>=<name> (NM202)
+main.go:32:1: newman: //newman:named is not allowed on NewmanApplication: it is not a module; use //newman:inject to choose the modules it receives (NM203)
+main.go:48:1: newman: newman directives are not allowed on methods (NewGFactory) (NM203)
+main.go:51:1: newman: //newman:named takes exactly one identifier: //newman:named <name> (NM202)
+main.go:55:1: newman: duplicate //newman:named; a constructor provides a single module (already named "one") (NM202)
+main.go:58:1: newman: //newman:inject needs at least one <parameter>=<name> pair (NM202)
+main.go:61:1: newman: parameter a appears twice in //newman:inject (NM202)
+main.go:64:1: newman: //newman:bind needs at least one interface type: //newman:bind <Interface> (NM202)
+main.go:67:1: newman: //newman:arg needs at least one parameter: //newman:arg <parameter> (NM202)
+main.go:71:1: newman: duplicate //newman:eager (NM202)
+main.go:74:1: newman: unknown directive //newman:frobnicate; the directives are //newman:named, //newman:inject, //newman:eager, //newman:bind, //newman:arg (NM201)
+main.go:79:1: newman: newman directives are only allowed on constructors (New<Name>Factory, New<Name>Singleton, New<Name>Scoped) and on NewmanApplication; init is neither (NM203)
+main.go:82:1: newman: newman directives are only allowed on constructors (New<Name>Factory, New<Name>Singleton, New<Name>Scoped) and on NewmanApplication; _ is neither (NM203)

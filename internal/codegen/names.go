@@ -8,6 +8,7 @@ import (
 
 	"github.com/gucodero/newman"
 	"github.com/gucodero/newman/internal/analysis"
+	"github.com/gucodero/newman/internal/depgraph"
 )
 
 // nameModules picks a unique method name for each provider, derived from its
@@ -199,4 +200,36 @@ func isLocalParam(n string) bool {
 		}
 	}
 	return true
+}
+
+// Access says how code in the output package reaches a module that newman
+// generated.
+type Access struct {
+	// InScope is set for the modules that live in a scope: they are reached
+	// through the *newmanScope that newmanBeginScope returns, and the others
+	// through newmanInstance.
+	InScope bool
+	// Method is the method that returns the module, as (T, error); empty for
+	// a value of NewmanScope, which Field holds instead.
+	Method string
+	Field  string
+	// Replacer is the method of newmanReplacer that replaces the module in
+	// tests, or empty for a module that cannot be replaced.
+	Replacer string
+}
+
+// Accesses returns how code in the output package reaches each module of g,
+// with the names that Generate gives them.
+func Accesses(g *depgraph.Graph) map[*analysis.Provider]Access {
+	gen := &generator{g: g, modules: make(map[*analysis.Provider]*module)}
+	gen.nameModules()
+	out := make(map[*analysis.Provider]Access, len(gen.modules))
+	for p, m := range gen.modules {
+		a := Access{InScope: m.inScope, Method: m.method, Replacer: m.replacer}
+		if m.kind == kindInput {
+			a.Method, a.Field = "", m.method
+		}
+		out[p] = a
+	}
+	return out
 }

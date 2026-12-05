@@ -76,16 +76,16 @@ func (p *Provider) setResult(res *types.Tuple, diags *diag.List) bool {
 	case res.Len() == 2 && !isError(res.At(0).Type()) && isError(res.At(1).Type()):
 		p.Type, p.ReturnsError = res.At(0).Type(), true
 	default:
-		diags.Errorf(p.Pos, "constructor %s must return T or (T, error); it returns %s", p.Name(), tupleString(res))
+		diags.Report(diag.BadResult, p.Pos, "constructor %s must return T or (T, error); it returns %s", p.Name(), tupleString(res))
 		ok = false
 	}
 	if t, _, isProvider := providedType(p.Type); isProvider {
-		d := diags.Errorf(p.Pos, "constructor %s must not return %s: newman creates providers", p.Name(), TypeString(p.Type))
+		d := diags.Report(diag.ReturnsProvider, p.Pos, "constructor %s must not return %s: newman creates providers", p.Name(), TypeString(p.Type))
 		d.Details = append(d.Details, fmt.Sprintf("return %s, and declare a parameter of type %s where it is needed", TypeString(t), TypeString(p.Type)))
 		ok = false
 	}
 	if _, isAll := CollectedType(p.Type); isAll {
-		diags.Errorf(p.Pos, "constructor %s must not return %s: newman collects the modules of a type", p.Name(), TypeString(p.Type))
+		diags.Report(diag.ReturnsAll, p.Pos, "constructor %s must not return %s: newman collects the modules of a type", p.Name(), TypeString(p.Type))
 		ok = false
 	}
 	return ok
@@ -95,7 +95,7 @@ func (p *Provider) setResult(res *types.Tuple, diags *diag.List) bool {
 // returns the modules that its //newman:bind directives add.
 func applyDirectives(p *Provider, ds *funcDirectives, diags *diag.List) ([]*Provider, bool) {
 	if ds.eager && p.Scope != newman.ScopeSingleton {
-		diags.Errorf(ds.eagerPos, "//newman:eager is only allowed on singletons; %s is a %s, which has no single value to build at start-up", p.Name(), p.Scope)
+		diags.Report(diag.BadEager, ds.eagerPos, "//newman:eager is only allowed on singletons; %s is a %s, which has no single value to build at start-up", p.Name(), p.Scope)
 		return nil, false
 	}
 	if !applyInject(ds, p.Params, "constructor "+p.Name(), diags) {
@@ -125,13 +125,13 @@ func resolveArgs(p *Provider, ds *funcDirectives, diags *diag.List) bool {
 	pos := ds.args[0].pos
 	switch {
 	case p.Scope != newman.ScopeFactory:
-		diags.Errorf(pos, "//newman:arg is only allowed on factories; %s is a %s, whose value is built once and cannot take arguments per call", p.Name(), p.Scope)
+		diags.Report(diag.BadArg, pos, "//newman:arg is only allowed on factories; %s is a %s, whose value is built once and cannot take arguments per call", p.Name(), p.Scope)
 		return false
 	case len(ds.binds) > 0:
-		diags.Errorf(pos, "//newman:arg and //newman:bind cannot be used together on %s; bind the interface in the constructor's result instead", p.Name())
+		diags.Report(diag.BadArg, pos, "//newman:arg and //newman:bind cannot be used together on %s; bind the interface in the constructor's result instead", p.Name())
 		return false
 	case len(ds.args) > maxArgs:
-		diags.Errorf(pos, "%s has %d //newman:arg parameters; at most %d are allowed: group them in a struct", p.Name(), len(ds.args), maxArgs)
+		diags.Report(diag.BadArg, pos, "%s has %d //newman:arg parameters; at most %d are allowed: group them in a struct", p.Name(), len(ds.args), maxArgs)
 		return false
 	}
 	ok := true
@@ -139,13 +139,13 @@ func resolveArgs(p *Provider, ds *funcDirectives, diags *diag.List) bool {
 		i := slices.IndexFunc(p.Params, func(q Param) bool { return q.name() == a.name && a.name != "_" })
 		switch {
 		case i < 0:
-			diags.Errorf(a.pos, "//newman:arg refers to parameter %s; constructor %s has no parameter with that name", a.name, p.Name())
+			diags.Report(diag.BadArg, a.pos, "//newman:arg refers to parameter %s; constructor %s has no parameter with that name", a.name, p.Name())
 			ok = false
 		case p.Params[i].Arg:
-			diags.Errorf(a.pos, "parameter %s appears twice in //newman:arg", a.name)
+			diags.Report(diag.BadArg, a.pos, "parameter %s appears twice in //newman:arg", a.name)
 			ok = false
 		case p.Params[i].Inject != "":
-			diags.Errorf(a.pos, "parameter %s is in //newman:arg and in //newman:inject; an argument is not resolved", a.name)
+			diags.Report(diag.BadArg, a.pos, "parameter %s is in //newman:arg and in //newman:inject; an argument is not resolved", a.name)
 			ok = false
 		default:
 			// An argument needs nothing: it is given to the provider.
@@ -165,21 +165,21 @@ func evalBind(p *Provider, b bindExpr, bound []*Provider, diags *diag.List) (typ
 		return nil, false
 	}
 	if !types.IsInterface(t) {
-		diags.Errorf(b.pos, "//newman:bind takes interface types; %s is not an interface", TypeString(t))
+		diags.Report(diag.BadBind, b.pos, "//newman:bind takes interface types; %s is not an interface", TypeString(t))
 		return nil, false
 	}
 	if !t.Underlying().(*types.Interface).IsMethodSet() {
 		// comparable, or an interface with a union or a ~T: generated code
 		// could not declare a value of it.
-		diags.Errorf(b.pos, "//newman:bind %s: %s is a type constraint, which cannot be the type of a value", b.expr, TypeString(t))
+		diags.Report(diag.BadBind, b.pos, "//newman:bind %s: %s is a type constraint, which cannot be the type of a value", b.expr, TypeString(t))
 		return nil, false
 	}
 	if types.Identical(t, p.Type) {
-		diags.Errorf(b.pos, "//newman:bind %s: %s already returns %s", b.expr, p.Name(), TypeString(t))
+		diags.Report(diag.BadBind, b.pos, "//newman:bind %s: %s already returns %s", b.expr, p.Name(), TypeString(t))
 		return nil, false
 	}
 	if !types.AssignableTo(p.Type, t) {
-		d := diags.Errorf(b.pos, "//newman:bind %s: %s returns %s, which does not implement %s", b.expr, p.Name(), p.TypeString(), TypeString(t))
+		d := diags.Report(diag.BadBind, b.pos, "//newman:bind %s: %s returns %s, which does not implement %s", b.expr, p.Name(), p.TypeString(), TypeString(t))
 		if m, wrong := types.MissingMethod(p.Type, t.Underlying().(*types.Interface), true); m != nil {
 			if wrong {
 				d.Details = append(d.Details, fmt.Sprintf("method %s has the wrong signature or a pointer receiver", m.Name()))
@@ -191,7 +191,7 @@ func evalBind(p *Provider, b bindExpr, bound []*Provider, diags *diag.List) (typ
 	}
 	for _, q := range bound {
 		if types.Identical(q.Type, t) {
-			diags.Errorf(b.pos, "//newman:bind %s: %s is already bound to %s", b.expr, p.Name(), TypeString(t))
+			diags.Report(diag.BadBind, b.pos, "//newman:bind %s: %s is already bound to %s", b.expr, p.Name(), TypeString(t))
 			return nil, false
 		}
 	}
@@ -209,14 +209,14 @@ func evalType(pkg *packages.Package, b bindExpr, diags *diag.List) (types.Type, 
 		if errors.As(err, &terr) {
 			msg = terr.Msg
 		}
-		diags.Errorf(b.pos, "//newman:bind %s: %s", b.expr, msg)
+		diags.Report(diag.BadBind, b.pos, "//newman:bind %s: %s", b.expr, msg)
 		return nil, false
 	case !tv.IsType():
-		diags.Errorf(b.pos, "//newman:bind %s: %s is not a type", b.expr, b.expr)
+		diags.Report(diag.BadBind, b.pos, "//newman:bind %s: %s is not a type", b.expr, b.expr)
 		return nil, false
 	}
 	if n, ok := types.Unalias(tv.Type).(*types.Named); ok && n.TypeParams().Len() > 0 && n.TypeArgs().Len() == 0 {
-		diags.Errorf(b.pos, "//newman:bind %s: generic type without instantiation; write its type arguments, with no spaces", b.expr)
+		diags.Report(diag.BadBind, b.pos, "//newman:bind %s: generic type without instantiation; write its type arguments, with no spaces", b.expr)
 		return nil, false
 	}
 	return tv.Type, true
@@ -240,7 +240,7 @@ func scanApplication(pkg *packages.Package, fn *types.Func, ds *funcDirectives, 
 		{len(ds.args) > 0, ds.firstArgPos(), "//newman:arg is not allowed on %s: runApp resolves all its parameters"},
 	} {
 		if r.found {
-			diags.Errorf(r.pos, r.msg, ApplicationName)
+			diags.Report(diag.Misplaced, r.pos, r.msg, ApplicationName)
 			ok = false
 		}
 	}
@@ -252,7 +252,7 @@ func scanApplication(pkg *packages.Package, fn *types.Func, ds *funcDirectives, 
 	case res.Len() == 1 && isError(res.At(0).Type()):
 		app.ReturnsError = true
 	default:
-		diags.Errorf(pos, "%s must return nothing or error; it returns %s", ApplicationName, tupleString(res))
+		diags.Report(diag.BadApplication, pos, "%s must return nothing or error; it returns %s", ApplicationName, tupleString(res))
 		ok = false
 	}
 	if !ok {
@@ -272,11 +272,11 @@ func scanScope(pkg *packages.Package, fn *types.Func, ds *funcDirectives, diags 
 	sig := fn.Type().(*types.Signature)
 	ok := checkCommon(sig, pos, ScopeName, diags)
 	if ds.any() {
-		diags.Errorf(ds.pos, "newman directives are not allowed on %s: its parameters are the default modules of their types", ScopeName)
+		diags.Report(diag.Misplaced, ds.pos, "newman directives are not allowed on %s: its parameters are the default modules of their types", ScopeName)
 		ok = false
 	}
 	if res := sig.Results(); res.Len() != 0 {
-		diags.Errorf(pos, "%s must return nothing; it returns %s", ScopeName, tupleString(res))
+		diags.Report(diag.BadScopeDecl, pos, "%s must return nothing; it returns %s", ScopeName, tupleString(res))
 		ok = false
 	}
 	sd := &ScopeDecl{Func: fn, Package: pkg, Pos: pos}
@@ -285,13 +285,13 @@ func scanScope(pkg *packages.Package, fn *types.Func, ds *funcDirectives, diags 
 		vpos := pkg.Fset.Position(v.Pos())
 		_, isAll := CollectedType(v.Type())
 		if _, _, isProvider := providedType(v.Type()); isProvider || isAll {
-			diags.Errorf(vpos, "parameter %s of %s must not be %s: it is a value that the scope receives", varLabel(v, i), ScopeName, TypeString(v.Type()))
+			diags.Report(diag.BadScopeDecl, vpos, "parameter %s of %s must not be %s: it is a value that the scope receives", varLabel(v, i), ScopeName, TypeString(v.Type()))
 			ok = false
 			continue
 		}
 		for _, q := range sd.Inputs {
 			if types.Identical(q.Type, v.Type()) {
-				diags.Errorf(vpos, "parameters %s and %s of %s have the same type %s; give each value its own type (type RequestID string)",
+				diags.Report(diag.BadScopeDecl, vpos, "parameters %s and %s of %s have the same type %s; give each value its own type (type RequestID string)",
 					q.InputLabel(), varLabel(v, i), ScopeName, TypeString(v.Type()))
 				ok = false
 			}
@@ -309,11 +309,11 @@ func scanScope(pkg *packages.Package, fn *types.Func, ds *funcDirectives, diags 
 func checkCommon(sig *types.Signature, pos token.Position, what string, diags *diag.List) bool {
 	ok := true
 	if sig.TypeParams().Len() > 0 {
-		diags.Errorf(pos, "%s must not be generic", what)
+		diags.Report(diag.GenericFunc, pos, "%s must not be generic", what)
 		ok = false
 	}
 	if sig.Variadic() {
-		diags.Errorf(pos, "%s must not be variadic", what)
+		diags.Report(diag.GenericFunc, pos, "%s must not be variadic", what)
 		ok = false
 	}
 	return ok

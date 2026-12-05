@@ -1,10 +1,10 @@
-main.go:20:24: newman: singleton main.NewCacheSingleton cannot depend on *main.Tx (main.NewTxScoped, scoped), which is scoped: there is one per scope, and singleton main.NewCacheSingleton outlives every scope
+main.go:20:24: newman: singleton main.NewCacheSingleton cannot depend on *main.Tx (main.NewTxScoped, scoped), which is scoped: there is one per scope, and singleton main.NewCacheSingleton outlives every scope (NM501)
 	path: main.NewCacheSingleton -> main.NewRepoFactory -> main.NewTxScoped
 	make it scoped too (New<Name>Scoped), or pass the value as an argument to the method that needs it
-main.go:25:23: newman: singleton main.NewPoolSingleton cannot depend on *main.Tx (main.NewTxScoped, scoped), which is scoped: there is one per scope, and singleton main.NewPoolSingleton outlives every scope
+main.go:25:23: newman: singleton main.NewPoolSingleton cannot depend on *main.Tx (main.NewTxScoped, scoped), which is scoped: there is one per scope, and singleton main.NewPoolSingleton outlives every scope (NM501)
 	make it scoped too (New<Name>Scoped), or pass the value as an argument to the method that needs it
-main.go:27:34: newman: NewmanApplication cannot depend on main.RequestID (parameter id of main.NewmanScope), which is scoped: there is one per scope, and NewmanApplication outlives every scope
+main.go:27:34: newman: NewmanApplication cannot depend on main.RequestID (parameter id of main.NewmanScope), which is scoped: there is one per scope, and NewmanApplication outlives every scope (NM501)
 	resolve it inside a scope: newmanBeginScope(...) and its methods
-main.go:40:27: newman: singleton main.NewPipelineSingleton cannot depend on main.Step named "tx" (main.NewTxStepScoped, scoped, //newman:bind), which is scoped: there is one per scope, and singleton main.NewPipelineSingleton outlives every scope
+main.go:40:27: newman: singleton main.NewPipelineSingleton cannot depend on main.Step named "tx" (main.NewTxStepScoped, scoped, //newman:bind), which is scoped: there is one per scope, and singleton main.NewPipelineSingleton outlives every scope (NM501)
 	path: main.NewPipelineSingleton -> newman.All -> main.NewTxStepScoped
 	make it scoped too (New<Name>Scoped), or pass the value as an argument to the method that needs it

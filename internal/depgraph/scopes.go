@@ -6,6 +6,7 @@ import (
 
 	"github.com/gucodero/newman"
 	"github.com/gucodero/newman/internal/analysis"
+	"github.com/gucodero/newman/internal/diag"
 )
 
 // checkScopes reports singletons and the application that depend on a module
@@ -52,7 +53,7 @@ func (b *builder) checkOutlives(g *Graph, what, name string, params []analysis.P
 			continue
 		}
 		path, scoped := scopedPath(g, d)
-		e := b.diags.Errorf(params[i].Pos, "%s cannot depend on %s, which is scoped: there is one per scope, and %s outlives every scope",
+		e := b.diags.Report(diag.OutlivesScope, params[i].Pos, "%s cannot depend on %s, which is scoped: there is one per scope, and %s outlives every scope",
 			what, scoped.Describe(), what)
 		if len(path) > 1 {
 			e.Details = append(e.Details, "path: "+name+" -> "+strings.Join(path, " -> "))
@@ -96,7 +97,7 @@ func (b *builder) warnCaptive(g *Graph) {
 				// A collection holds what its modules give.
 				for _, e := range g.Deps[dep] {
 					if e.Scope == newman.ScopeFactory {
-						d := b.diags.Warnf(p.Pos, "singleton %s depends on factory %s through %s; it will keep a single %s for its whole life",
+						d := b.diags.Report(diag.Captive, p.Pos, "singleton %s depends on factory %s through %s; it will keep a single %s for its whole life",
 							p.Name(), e.Name(), dep.TypeString(), e.KeyString())
 						d.Details = append(d.Details, fmt.Sprintf("to collect new ones when needed, declare the parameter as newman.Provider[%s]", dep.TypeString()))
 					}
@@ -104,7 +105,7 @@ func (b *builder) warnCaptive(g *Graph) {
 				continue
 			}
 			if dep.Scope == newman.ScopeFactory {
-				d := b.diags.Warnf(p.Pos, "singleton %s depends on factory %s; it will keep a single %s for its whole life",
+				d := b.diags.Report(diag.Captive, p.Pos, "singleton %s depends on factory %s; it will keep a single %s for its whole life",
 					p.Name(), dep.Name(), dep.KeyString())
 				d.Details = append(d.Details, fmt.Sprintf("to get a new one when needed, declare the parameter as newman.Provider[%s]", dep.TypeString()))
 			}

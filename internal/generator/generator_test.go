@@ -18,6 +18,7 @@ import (
 	"golang.org/x/tools/go/packages"
 
 	"github.com/gucodero/newman/internal/analysis"
+	"github.com/gucodero/newman/internal/diag"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files of the fixtures and the generated files of the examples")
@@ -293,6 +294,13 @@ func TestGenerateCompiles(t *testing.T) {
 			warnings := res.Warnings.Format(abs)
 			golden(t, tt.fixture, "newman_gen.go.golden", src)
 			golden(t, tt.fixture, "warnings.golden", warnings)
+			prog := res.Describe()
+			checkDescription(t, prog, src)
+			desc, err := json.MarshalIndent(prog, "", "  ")
+			if err != nil {
+				t.Fatal(err)
+			}
+			golden(t, tt.fixture, "program.golden", strings.ReplaceAll(string(desc), abs+string(filepath.Separator), ""))
 			if tt.output == "" && filepath.Base(res.Path) != DefaultFilename {
 				t.Errorf("Path = %s", res.Path)
 			}
@@ -327,6 +335,20 @@ func TestGenerateCompiles(t *testing.T) {
 			}
 			typeCheck(t, dir, res)
 		})
+	}
+}
+
+// TestOutputDirectoryWithoutPackage passes -out in a directory that holds
+// none of the scanned packages.
+func TestOutputDirectoryWithoutPackage(t *testing.T) {
+	dir, err := filepath.Abs(fixture("ok"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = Run(Config{Dir: dir, Patterns: []string{"./..."}, Output: "nowhere/app_gen.go"})
+	diags, ok := AsDiagnostics(err)
+	if !ok || len(diags) != 1 || diags[0].Code != diag.OutputDirectory {
+		t.Fatalf("want one %s diagnostic, got %v", diag.OutputDirectory, err)
 	}
 }
 
@@ -382,6 +404,7 @@ func TestGenerateErrors(t *testing.T) {
 			"main.go:9:24: newman: NewmanApplication cannot depend on main.RequestID (parameter #0 of main.NewmanScope)",
 		}},
 		{"twoapps", []string{"NewmanApplication is declared in 2 packages", "declared at two/two.go:3:6"}},
+		{"mainctor", []string{"tool/main.go:6:6: newman: constructor main.NewToolSingleton is declared in another main package"}},
 		{"reserved", []string{"main.go:3:6: newman: newmanContainer is reserved"}},
 		{"noapp", []string{"newman: no NewmanApplication function found; declare one or pass -out"}},
 		// The golden file shows that nothing says there is no
@@ -743,5 +766,38 @@ func TestExamplesUpToDate(t *testing.T) {
 				t.Errorf("%s is stale; run go generate ./examples/... ./bench/app ./bench/scope or go test ./internal/generator -update", res.Path)
 			}
 		})
+	}
+}
+
+// checkDescription checks that what Describe says generated code declares is
+// in src: the methods, the fields of the scope and the replacers.
+func checkDescription(t *testing.T, prog *Program, src string) {
+	t.Helper()
+	for _, m := range prog.Modules {
+		// A module with arguments takes them, as a0, a1...
+		params := "()"
+		if len(m.Args) > 0 {
+			params = "(a0 "
+		}
+		var want string
+		switch {
+		case m.Field != "":
+			want = "\t" + m.Field + " "
+		case m.InScope:
+			want = "func (s *newmanScope) " + m.Method + params
+		default:
+			want = "func (m *newmanModules) " + m.Method + params
+		}
+		if m.Method == "" && m.Field == "" || !strings.Contains(src, want) {
+			t.Errorf("module %d (%s): generated code has no %q", m.ID, m.Type, want)
+		}
+		if m.Replacer != "" && !strings.Contains(src, "func (r newmanReplacer) "+m.Replacer+"(") {
+			t.Errorf("module %d (%s): generated code has no replacer %s", m.ID, m.Type, m.Replacer)
+		}
+		for _, d := range m.Dependencies {
+			if d.Module != nil && *d.Module >= m.ID {
+				t.Errorf("module %d (%s) depends on module %d, which comes later", m.ID, m.Type, *d.Module)
+			}
+		}
 	}
 }

@@ -25,10 +25,19 @@
 //	-dry-run    print the generated code to stdout instead of writing it
 //	-check      write nothing; exit with status 1 if the generated file is
 //	            missing or differs from what newman would write (for CI)
+//	-json       print the outcome as JSON on stdout instead of text on stderr
+//	-inspect    like -json, and also describe the program: its modules, how
+//	            they depend on each other and how generated code reaches them
+//	-explain NM401
+//	            print the documentation of a diagnostic code and exit
+//
+// Every diagnostic ends with a stable code, like (NM401); doc/diagnostics.md
+// documents them all.
 package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -38,6 +47,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/gucodero/newman/internal/diag"
 	"github.com/gucodero/newman/internal/generator"
 )
 
@@ -53,6 +63,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	dot := fs.String("dot", "", "write the dependency graph in Graphviz DOT format to this file")
 	dryRun := fs.Bool("dry-run", false, "print the generated code instead of writing it")
 	check := fs.Bool("check", false, "write nothing; exit with status 1 if the generated file is missing or out of date")
+	asJSON := fs.Bool("json", false, "print the outcome as JSON on stdout instead of text on stderr")
+	inspect := fs.Bool("inspect", false, "like -json, and also describe the modules of the program")
+	explain := fs.String("explain", "", "print the documentation of a diagnostic code, such as NM401, and exit")
 	fs.Usage = func() {
 		fmt.Fprintf(stderr, "usage: newman [flags] [packages]\n\nflags:\n")
 		fs.PrintDefaults()
@@ -60,8 +73,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
+	if *explain != "" {
+		return explainCode(*explain, stdout, stderr)
+	}
 	if *check && *dryRun {
 		fmt.Fprintln(stderr, "newman: -check and -dry-run cannot be used together")
+		return 2
+	}
+	if *inspect {
+		*asJSON = true
+	}
+	if *asJSON && *dryRun {
+		fmt.Fprintln(stderr, "newman: -json and -inspect cannot be used with -dry-run: they all write to stdout")
 		return 2
 	}
 
@@ -74,44 +97,77 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if *tags != "" {
 		cfg.Tags = strings.Split(*tags, ",")
 	}
+	o := generate(cfg, *dot, *dryRun, *check, stdout)
+	if *inspect && o.res != nil {
+		o.program = o.res.Describe()
+	}
+	if *asJSON {
+		o.writeJSON(stdout)
+	} else {
+		o.writeText(stderr, cwd)
+	}
+	return o.status
+}
 
+// outcome is what a run did, written as text or as JSON.
+type outcome struct {
+	status int // exit status
+	diags  diag.List
+	err    string // a failure that is not a diagnostic, without "newman: "
+	// path and modules describe the generated file, when there is one.
+	path    string
+	modules int
+	file    fileStatus
+	res     *generator.Result // nil when generation failed
+	program *generator.Program
+}
+
+// fileStatus is what happened to the generated file.
+type fileStatus string
+
+const (
+	fileNone      fileStatus = ""
+	fileWritten   fileStatus = "written"
+	filePrinted   fileStatus = "printed" // -dry-run
+	fileUpToDate  fileStatus = "up-to-date"
+	fileOutOfDate fileStatus = "out-of-date"
+	fileMissing   fileStatus = "missing"
+)
+
+// generate runs the generator and does what the flags ask with the result.
+func generate(cfg generator.Config, dot string, dryRun, check bool, stdout io.Writer) *outcome {
+	o := &outcome{}
 	res, err := generator.Run(cfg)
 	if err != nil {
 		if diags, ok := generator.AsDiagnostics(err); ok {
-			fmt.Fprintln(stderr, diags.Format(cwd))
+			o.diags = diags
 		} else {
-			fmt.Fprintln(stderr, err)
+			o.err = strings.TrimPrefix(err.Error(), "newman: ")
 		}
-		return 1
+		o.status = 1
+		return o
 	}
-	if len(res.Warnings) > 0 {
-		fmt.Fprintln(stderr, res.Warnings.Format(cwd))
-	}
-
-	if *dot != "" {
-		if err := writeDOT(res, *dot); err != nil {
-			fmt.Fprintln(stderr, "newman: writing DOT graph:", err)
-			return 1
+	o.res, o.diags, o.path, o.modules = res, res.Warnings, res.Path, len(res.Graph.Order)
+	if dot != "" {
+		if err := writeDOT(res, dot); err != nil {
+			o.err, o.status = "writing DOT graph: "+err.Error(), 1
+			return o
 		}
-	}
-
-	rel, err := filepath.Rel(cwd, res.Path)
-	if err != nil {
-		rel = res.Path
 	}
 	switch {
-	case *dryRun:
+	case dryRun:
 		_, _ = stdout.Write(res.Source)
-		return 0
-	case *check:
-		return checkUpToDate(res, rel, stderr)
+		o.file = filePrinted
+	case check:
+		o.checkUpToDate(res)
+	default:
+		if err := res.Write(); err != nil {
+			o.err, o.status = err.Error(), 1
+			return o
+		}
+		o.file = fileWritten
 	}
-	if err := res.Write(); err != nil {
-		fmt.Fprintln(stderr, "newman:", err)
-		return 1
-	}
-	fmt.Fprintf(stderr, "newman: wrote %s (%d modules)\n", rel, len(res.Graph.Order))
-	return 0
+	return o
 }
 
 // writeDOT writes the dependency graph to path in Graphviz DOT format.
@@ -123,21 +179,106 @@ func writeDOT(res *generator.Result, path string) error {
 	return os.WriteFile(path, buf.Bytes(), 0o644)
 }
 
-// checkUpToDate implements -check: it returns the exit status, 0 if the
-// generated file, shown as rel, holds what newman would write.
-func checkUpToDate(res *generator.Result, rel string, stderr io.Writer) int {
+// checkUpToDate implements -check: the generated file must hold what newman
+// would write.
+func (o *outcome) checkUpToDate(res *generator.Result) {
 	current, err := os.ReadFile(res.Path)
 	switch {
 	case errors.Is(err, iofs.ErrNotExist):
-		fmt.Fprintf(stderr, "newman: %s does not exist; run go generate\n", rel)
-		return 1
+		o.file, o.status = fileMissing, 1
 	case err != nil:
-		fmt.Fprintln(stderr, "newman:", err)
-		return 1
+		o.err, o.status = err.Error(), 1
 	case !bytes.Equal(current, res.Source):
-		fmt.Fprintf(stderr, "newman: %s is out of date; run go generate\n", rel)
-		return 1
+		o.file, o.status = fileOutOfDate, 1
+	default:
+		o.file = fileUpToDate
 	}
-	fmt.Fprintf(stderr, "newman: %s is up to date (%d modules)\n", rel, len(res.Graph.Order))
+}
+
+// writeText writes the outcome for people, compiler-style, with paths
+// relative to cwd.
+func (o *outcome) writeText(w io.Writer, cwd string) {
+	if len(o.diags) > 0 {
+		fmt.Fprintln(w, o.diags.Format(cwd))
+	}
+	if o.err != "" {
+		fmt.Fprintln(w, "newman:", o.err)
+	}
+	rel, err := filepath.Rel(cwd, o.path)
+	if err != nil {
+		rel = o.path
+	}
+	switch o.file {
+	case fileWritten:
+		fmt.Fprintf(w, "newman: wrote %s (%d modules)\n", rel, o.modules)
+	case fileUpToDate:
+		fmt.Fprintf(w, "newman: %s is up to date (%d modules)\n", rel, o.modules)
+	case fileOutOfDate:
+		fmt.Fprintf(w, "newman: %s is out of date; run go generate\n", rel)
+	case fileMissing:
+		fmt.Fprintf(w, "newman: %s does not exist; run go generate\n", rel)
+	}
+}
+
+// jsonVersion is the version of the JSON format: a change that could break
+// a reader increments it.
+const jsonVersion = 1
+
+type jsonOutcome struct {
+	Version     int              `json:"version"`
+	OK          bool             `json:"ok"`
+	Error       string           `json:"error,omitempty"`
+	Diagnostics []jsonDiagnostic `json:"diagnostics"`
+	Output      *jsonOutput      `json:"output,omitempty"`
+	// Program is there with -inspect, when generation succeeds.
+	Program *generator.Program `json:"program,omitempty"`
+}
+
+type jsonDiagnostic struct {
+	File     string   `json:"file,omitempty"`
+	Line     int      `json:"line,omitempty"`
+	Column   int      `json:"column,omitempty"`
+	Severity string   `json:"severity"`
+	Code     string   `json:"code"`
+	Message  string   `json:"message"`
+	Details  []string `json:"details,omitempty"`
+	Doc      string   `json:"doc"`
+}
+
+type jsonOutput struct {
+	File    string     `json:"file"`
+	Status  fileStatus `json:"status"`
+	Modules int        `json:"modules"`
+}
+
+// writeJSON writes the outcome for programs: absolute paths, and every
+// diagnostic with its code and the address of its documentation.
+func (o *outcome) writeJSON(w io.Writer) {
+	j := jsonOutcome{Version: jsonVersion, OK: o.status == 0, Error: o.err, Diagnostics: []jsonDiagnostic{}, Program: o.program}
+	for _, d := range o.diags {
+		info, _ := diag.Explain(d.Code)
+		j.Diagnostics = append(j.Diagnostics, jsonDiagnostic{
+			File: d.Pos.Filename, Line: d.Pos.Line, Column: d.Pos.Column,
+			Severity: d.Severity.String(), Code: string(d.Code), Message: d.Message, Details: d.Details,
+			Doc: info.URL(),
+		})
+	}
+	if o.file != fileNone {
+		j.Output = &jsonOutput{File: o.path, Status: o.file, Modules: o.modules}
+	}
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(j)
+}
+
+// explainCode implements -explain.
+func explainCode(code string, stdout, stderr io.Writer) int {
+	info, ok := diag.Explain(diag.Code(strings.ToUpper(code)))
+	if !ok {
+		fmt.Fprintf(stderr, "newman: unknown diagnostic code %s; the codes are listed in %s\n", code, diag.DocURL)
+		return 2
+	}
+	fmt.Fprintf(stdout, "%s (%s): %s\n\n%s\n\n%s\n", info.Code, info.Severity, info.Title, strings.TrimSpace(info.Text), info.URL())
 	return 0
 }

@@ -1,4 +1,4 @@
-main.go:13:1: newman: newman directives are not allowed on NewmanScope: its parameters are the default modules of their types
-main.go:14:6: newman: NewmanScope must return nothing; it returns int
-main.go:14:21: newman: parameters a and b of NewmanScope have the same type context.Context; give each value its own type (type RequestID string)
-main.go:14:40: newman: parameter p of NewmanScope must not be newman.Provider[*main.T]: it is a value that the scope receives
+main.go:13:1: newman: newman directives are not allowed on NewmanScope: its parameters are the default modules of their types (NM203)
+main.go:14:6: newman: NewmanScope must return nothing; it returns int (NM106)
+main.go:14:21: newman: parameters a and b of NewmanScope have the same type context.Context; give each value its own type (type RequestID string) (NM106)
+main.go:14:40: newman: parameter p of NewmanScope must not be newman.Provider[*main.T]: it is a value that the scope receives (NM106)

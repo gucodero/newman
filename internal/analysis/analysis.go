@@ -102,7 +102,7 @@ func Load(cfg Config) (*Program, diag.List, error) {
 	if !found.appDeclared {
 		for _, p := range prog.Providers {
 			if p.Eager {
-				diags.Warnf(p.Pos, "//newman:eager on %s has no effect: runApp builds eager singletons, and there is no %s", p.Name(), ApplicationName)
+				diags.Report(diag.EagerWithoutApp, p.Pos, "//newman:eager on %s has no effect: runApp builds eager singletons, and there is no %s", p.Name(), ApplicationName)
 			}
 		}
 	}
@@ -129,7 +129,7 @@ func loadPackages(cfg Config) ([]*packages.Package, diag.List, error) {
 	}
 	var diags diag.List
 	if len(pkgs) == 0 {
-		diags.Errorf(token.Position{}, "no packages matched %s", strings.Join(patterns, " "))
+		diags.Report(diag.NoPackages, token.Position{}, "no packages matched %s", strings.Join(patterns, " "))
 		return nil, diags, nil
 	}
 	collectLoadErrors(pkgs, &diags)
@@ -178,7 +178,7 @@ func (d *declarations) scan(pkg *packages.Package, diags *diag.List) {
 // misplaced reports the directives of a function that is neither a
 // constructor nor the entry point.
 func misplaced(pos token.Position, name string, diags *diag.List) {
-	diags.Errorf(pos, "newman directives are only allowed on constructors (New<Name>Factory, New<Name>Singleton, New<Name>Scoped) and on %s; %s is neither",
+	diags.Report(diag.Misplaced, pos, "newman directives are only allowed on constructors (New<Name>Factory, New<Name>Singleton, New<Name>Scoped) and on %s; %s is neither",
 		ApplicationName, name)
 }
 
@@ -200,7 +200,7 @@ func single[T declared](decls []T, name, rule string, diags *diag.List) (none T)
 		return decls[0]
 	}
 	first, _ := decls[0].where()
-	d := diags.Errorf(first, "%s is declared in %d packages; %s", name, len(decls), rule)
+	d := diags.Report(diag.DeclaredTwice, first, "%s is declared in %d packages; %s", name, len(decls), rule)
 	for _, decl := range decls {
 		pos, pkg := decl.where()
 		d.Details = append(d.Details, fmt.Sprintf("declared at %s (package %s)", pos, pkg.PkgPath))

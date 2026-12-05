@@ -16,7 +16,7 @@ import (
 func CheckAccess(prog *Program, out *types.Package) (diags diag.List) {
 	a := &accessChecker{out: out, diags: &diags}
 	if s := prog.Scope; s != nil && s.Func.Pkg().Path() != out.Path() {
-		diags.Errorf(s.Pos, "%s must be declared in package %s, which receives the generated file; it is in %s",
+		diags.Report(diag.ScopeElsewhere, s.Pos, "%s must be declared in package %s, which receives the generated file; it is in %s",
 			ScopeName, out.Path(), s.Func.Pkg().Path())
 	}
 	for _, p := range prog.Providers {
@@ -69,11 +69,11 @@ func (a *accessChecker) checkType(pos token.Position, t types.Type, format strin
 	}
 	args = append(args, obj.Pkg().Name(), obj.Name(), obj.Pkg().Path())
 	if !obj.Exported() {
-		a.diags.Errorf(pos, format+", which uses %s.%s, unexported in package %s", args...)
+		a.diags.Report(diag.UnexportedType, pos, format+", which uses %s.%s, unexported in package %s", args...)
 		return
 	}
 	args = append(args, a.out.Path())
-	a.diags.Errorf(pos, format+", which uses %s.%s, of internal package %s, which package %s cannot import", args...)
+	a.diags.Report(diag.InternalType, pos, format+", which uses %s.%s, of internal package %s, which package %s cannot import", args...)
 }
 
 // checkConstructor reports a constructor that out cannot call, or whose
@@ -81,17 +81,17 @@ func (a *accessChecker) checkType(pos token.Position, t types.Type, format strin
 func (a *accessChecker) checkConstructor(p *Provider) {
 	if fpkg := p.Func.Pkg(); fpkg.Path() != a.out.Path() {
 		if fpkg.Name() == "main" {
-			a.diags.Errorf(p.Pos, "constructor %s is declared in another main package (%s) and cannot be imported by %s",
+			a.diags.Report(diag.MainConstructor, p.Pos, "constructor %s is declared in another main package (%s) and cannot be imported by %s",
 				p.Name(), fpkg.Path(), a.out.Path())
 			return
 		}
 		if !importable(fpkg.Path(), a.out.Path()) {
-			a.diags.Errorf(p.Pos, "constructor %s is declared in internal package %s, which package %s cannot import",
+			a.diags.Report(diag.InternalFunc, p.Pos, "constructor %s is declared in internal package %s, which package %s cannot import",
 				p.Name(), fpkg.Path(), a.out.Path())
 			return
 		}
 		if !p.Func.Exported() {
-			a.diags.Errorf(p.Pos, "constructor %s is unexported and cannot be called from package %s; export it or move it to that package",
+			a.diags.Report(diag.UnexportedFunc, p.Pos, "constructor %s is unexported and cannot be called from package %s; export it or move it to that package",
 				p.Name(), a.out.Path())
 			return
 		}

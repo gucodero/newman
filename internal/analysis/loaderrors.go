@@ -30,7 +30,7 @@ func collectLoadErrors(pkgs []*packages.Package, diags *diag.List) {
 					reportCompilerOutput(e.Msg, diags)
 				}
 			default:
-				diags.Errorf(parsePos(e.Pos), "%s", e.Msg)
+				diags.Report(diag.CompileError, parsePos(e.Pos), "%s", e.Msg)
 			}
 		}
 	})
@@ -50,7 +50,7 @@ func reportCompilerOutput(msg string, diags *diag.List) {
 		if refersToGenerated(text) {
 			continue
 		}
-		diags.Errorf(parsePos(pos), "%s", text)
+		diags.Report(diag.CompileError, parsePos(pos), "%s", text)
 	}
 }
 

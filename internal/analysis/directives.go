@@ -123,7 +123,7 @@ func collectDirectives(pkg *packages.Package, diags *diag.List) directiveSet {
 				continue
 			}
 			if fd.Recv != nil {
-				diags.Errorf(pkg.Fset.Position(list[0].Pos()), "newman directives are not allowed on methods (%s)", fd.Name.Name)
+				diags.Report(diag.Misplaced, pkg.Fset.Position(list[0].Pos()), "newman directives are not allowed on methods (%s)", fd.Name.Name)
 				continue
 			}
 			fn, ok := pkg.TypesInfo.Defs[fd.Name].(*types.Func)
@@ -147,9 +147,9 @@ func collectDirectives(pkg *packages.Package, diags *diag.List) directiveSet {
 				pos := pkg.Fset.Position(c.Pos())
 				switch {
 				case isDirective(c.Text) && !attached[c]:
-					diags.Errorf(pos, "%s must be in the doc comment of a function, right above it (no blank line in between)", firstField(c.Text))
+					diags.Report(diag.Misplaced, pos, "%s must be in the doc comment of a function, right above it (no blank line in between)", firstField(c.Text))
 				case isSpacedDirective(c.Text):
-					diags.Errorf(pos, "%q is not a newman directive: write it with no space after //, as %s", c.Text,
+					diags.Report(diag.Malformed, pos, "%q is not a newman directive: write it with no space after //, as %s", c.Text,
 						"//"+strings.TrimLeft(strings.TrimPrefix(c.Text, "//"), " \t"))
 				}
 			}
@@ -219,8 +219,8 @@ type directiveParser struct {
 	ok    bool
 }
 
-func (p *directiveParser) errorf(pos token.Position, format string, args ...any) {
-	p.diags.Errorf(pos, format, args...)
+func (p *directiveParser) errorf(code diag.Code, pos token.Position, format string, args ...any) {
+	p.diags.Report(code, pos, format, args...)
 	p.ok = false
 }
 
@@ -230,11 +230,11 @@ const identifierRule = "use a letter followed by letters, digits, '_', '-' or '.
 func (p *directiveParser) named(pos token.Position, args []string) {
 	switch {
 	case len(args) != 1:
-		p.errorf(pos, "//newman:named takes exactly one identifier: //newman:named <name>")
+		p.errorf(diag.Malformed, pos, "//newman:named takes exactly one identifier: //newman:named <name>")
 	case !validIdentifier(args[0]):
-		p.errorf(pos, "invalid identifier %q in //newman:named: %s", args[0], identifierRule)
+		p.errorf(diag.Malformed, pos, "invalid identifier %q in //newman:named: %s", args[0], identifierRule)
 	case p.ds.named != "":
-		p.errorf(pos, "duplicate //newman:named; a constructor provides a single module (already named %q)", p.ds.named)
+		p.errorf(diag.Malformed, pos, "duplicate //newman:named; a constructor provides a single module (already named %q)", p.ds.named)
 	default:
 		p.ds.named, p.ds.namedPos = args[0], pos
 	}
@@ -242,17 +242,17 @@ func (p *directiveParser) named(pos token.Position, args []string) {
 
 func (p *directiveParser) inject(pos token.Position, args []string) {
 	if len(args) == 0 {
-		p.errorf(pos, "//newman:inject needs at least one <parameter>=<name> pair")
+		p.errorf(diag.Malformed, pos, "//newman:inject needs at least one <parameter>=<name> pair")
 	}
 	for _, arg := range args {
 		param, name, found := strings.Cut(arg, "=")
 		switch {
 		case !found || param == "" || name == "":
-			p.errorf(pos, "malformed %q in //newman:inject: use <parameter>=<name>", arg)
+			p.errorf(diag.Malformed, pos, "malformed %q in //newman:inject: use <parameter>=<name>", arg)
 		case !validIdentifier(name):
-			p.errorf(pos, "invalid identifier %q in //newman:inject: %s", name, identifierRule)
+			p.errorf(diag.Malformed, pos, "invalid identifier %q in //newman:inject: %s", name, identifierRule)
 		case p.ds.inject[param] != "":
-			p.errorf(pos, "parameter %s appears twice in //newman:inject", param)
+			p.errorf(diag.Malformed, pos, "parameter %s appears twice in //newman:inject", param)
 		default:
 			p.ds.inject[param], p.ds.injectPos[param] = name, pos
 		}
@@ -263,7 +263,7 @@ func (p *directiveParser) inject(pos token.Position, args []string) {
 // is known, in the scope of the file, at the position at.
 func (p *directiveParser) bind(pos token.Position, at token.Pos, args []string) {
 	if len(args) == 0 {
-		p.errorf(pos, "//newman:bind needs at least one interface type: //newman:bind <Interface>")
+		p.errorf(diag.Malformed, pos, "//newman:bind needs at least one interface type: //newman:bind <Interface>")
 	}
 	for _, arg := range args {
 		p.ds.binds = append(p.ds.binds, bindExpr{expr: arg, pos: pos, at: at})
@@ -272,7 +272,7 @@ func (p *directiveParser) bind(pos token.Position, at token.Pos, args []string) 
 
 func (p *directiveParser) arg(pos token.Position, args []string) {
 	if len(args) == 0 {
-		p.errorf(pos, "//newman:arg needs at least one parameter: //newman:arg <parameter>")
+		p.errorf(diag.Malformed, pos, "//newman:arg needs at least one parameter: //newman:arg <parameter>")
 	}
 	for _, arg := range args {
 		p.ds.args = append(p.ds.args, argName{name: arg, pos: pos})
@@ -282,9 +282,9 @@ func (p *directiveParser) arg(pos token.Position, args []string) {
 func (p *directiveParser) eager(pos token.Position, args []string) {
 	switch {
 	case len(args) != 0:
-		p.errorf(pos, "//newman:eager takes no arguments")
+		p.errorf(diag.Malformed, pos, "//newman:eager takes no arguments")
 	case p.ds.eager:
-		p.errorf(pos, "duplicate //newman:eager")
+		p.errorf(diag.Malformed, pos, "duplicate //newman:eager")
 	default:
 		p.ds.eager, p.ds.eagerPos = true, pos
 	}
@@ -297,7 +297,7 @@ func (p *directiveParser) unknown(pos token.Position, verb string) {
 	} else {
 		msg += "; the directives are //newman:" + strings.Join(verbs, ", //newman:")
 	}
-	p.errorf(pos, "%s", msg)
+	p.errorf(diag.UnknownDirective, pos, "%s", msg)
 }
 
 // applyInject sets the Inject field of the parameters named by
@@ -323,7 +323,7 @@ func applyInject(ds *funcDirectives, params []Param, what string, diags *diag.Li
 			if len(paramNames) > 0 {
 				has = "parameters " + strings.Join(paramNames, ", ")
 			}
-			diags.Errorf(ds.injectPos[name], "//newman:inject refers to parameter %s; %s has %s", name, what, has)
+			diags.Report(diag.BadInject, ds.injectPos[name], "//newman:inject refers to parameter %s; %s has %s", name, what, has)
 			ok = false
 			continue
 		}
@@ -334,7 +334,7 @@ func applyInject(ds *funcDirectives, params []Param, what string, diags *diag.Li
 	}
 	for _, q := range params {
 		if _, isAll := CollectedType(q.Need); isAll && q.Inject != "" {
-			diags.Errorf(ds.injectPos[q.name()], "//newman:inject %s=%s: parameter %s has type %s, which receives every module of the type, named or not",
+			diags.Report(diag.BadInject, ds.injectPos[q.name()], "//newman:inject %s=%s: parameter %s has type %s, which receives every module of the type, named or not",
 				q.name(), q.Inject, q.name(), TypeString(q.Var.Type()))
 			ok = false
 		}

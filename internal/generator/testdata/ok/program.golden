@@ -1,0 +1,71 @@
+{
+  "package": "github.com/gucodero/newman/internal/generator/testdata/ok",
+  "application": {
+    "func": "github.com/gucodero/newman/internal/generator/testdata/ok.NewmanApplication",
+    "file": "main.go",
+    "line": 16,
+    "column": 6,
+    "params": [
+      {
+        "param": "g",
+        "module": 2,
+        "via": "value"
+      }
+    ]
+  },
+  "modules": [
+    {
+      "id": 0,
+      "type": "github.com/gucodero/newman/internal/generator/testdata/ok/store.Store",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/ok/store.NewStoreSingleton",
+      "file": "store/store.go",
+      "line": 13,
+      "column": 6,
+      "dependencies": [],
+      "method": "storeSingleton",
+      "replacer": "StoreSingleton"
+    },
+    {
+      "id": 1,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/ok.Clock",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/ok.newClockSingleton",
+      "file": "main.go",
+      "line": 7,
+      "column": 6,
+      "dependencies": [],
+      "method": "clockSingleton",
+      "replacer": "ClockSingleton"
+    },
+    {
+      "id": 2,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/ok.Greeter",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/ok.NewGreeterFactory",
+      "file": "main.go",
+      "line": 14,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "s",
+          "module": 0,
+          "via": "value"
+        },
+        {
+          "param": "c",
+          "module": 1,
+          "via": "value"
+        }
+      ],
+      "method": "greeterFactory",
+      "replacer": "GreeterFactory"
+    }
+  ]
+}

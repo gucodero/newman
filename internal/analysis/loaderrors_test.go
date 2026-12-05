@@ -13,13 +13,14 @@ func TestReportCompilerOutput(t *testing.T) {
 	tests := []struct {
 		name string
 		msg  string
-		// want are the diagnostics, formatted like the compiler does.
+		// want are the diagnostics, formatted like the compiler does, with
+		// the code of compile errors.
 		want []string
 	}{
 		{
 			name: "generated identifier filtered",
 			msg:  "# pkg\nf.go:3:5: undefined: runApp\nf.go:4:1: something else",
-			want: []string{"f.go:4:1: newman: something else"},
+			want: []string{"f.go:4:1: newman: something else (NM001)"},
 		},
 		{
 			name: "qualified generated identifier filtered",
@@ -28,27 +29,27 @@ func TestReportCompilerOutput(t *testing.T) {
 		{
 			name: "other undefined identifier kept",
 			msg:  "# pkg\nf.go:2:3: undefined: other",
-			want: []string{"f.go:2:3: newman: undefined: other"},
+			want: []string{"f.go:2:3: newman: undefined: other (NM001)"},
 		},
 		{
 			name: "line without separator",
 			msg:  "# pkg\nlink failed",
-			want: []string{"newman: link failed"},
+			want: []string{"newman: link failed (NM001)"},
 		},
 		{
 			name: "position without column",
 			msg:  "# pkg\nf.go:9: too many errors",
-			want: []string{"f.go:9: newman: too many errors"},
+			want: []string{"f.go:9: newman: too many errors (NM001)"},
 		},
 		{
 			name: "message split at the first separator",
 			msg:  "# pkg\nf.go:7:2: cannot use x: wrong type",
-			want: []string{"f.go:7:2: newman: cannot use x: wrong type"},
+			want: []string{"f.go:7:2: newman: cannot use x: wrong type (NM001)"},
 		},
 		{
 			name: "headers and blank lines skipped",
 			msg:  "# pkg\n\nf.go:1:1: first\n# pkg [pkg.test]\ng.go:2:2: undefined: newmanScope\ng.go:3:3: second\n",
-			want: []string{"f.go:1:1: newman: first", "g.go:3:3: newman: second"},
+			want: []string{"f.go:1:1: newman: first (NM001)", "g.go:3:3: newman: second (NM001)"},
 		},
 		{
 			name: "only a header",
@@ -93,7 +94,7 @@ func TestReportCompilerOutput(t *testing.T) {
 
 	t.Run("appends", func(t *testing.T) {
 		var diags diag.List
-		diags.Errorf(token.Position{}, "earlier")
+		diags.Report(diag.CompileError, token.Position{}, "earlier")
 		reportCompilerOutput("# pkg\nf.go:4:1: later", &diags)
 		if len(diags) != 2 || diags[0].Message != "earlier" || diags[1].Message != "later" {
 			t.Errorf("got:\n%s", diags)
@@ -132,8 +133,8 @@ func TestLoadReportsBrokenImport(t *testing.T) {
 		t.Fatalf("got %d diagnostics, want 1:\n%s", len(diags), diags)
 	}
 	d := diags[0]
-	if d.Severity != diag.Error {
-		t.Errorf("severity %d, want an error", d.Severity)
+	if d.Code != diag.CompileError {
+		t.Errorf("code %s, want %s", d.Code, diag.CompileError)
 	}
 	if file := filepath.ToSlash(d.Pos.Filename); !strings.HasSuffix(file, "/testdata/brokenimport/broken/broken.go") {
 		t.Errorf("reported in %s, want broken/broken.go", file)

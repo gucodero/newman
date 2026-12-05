@@ -1,0 +1,219 @@
+{
+  "package": "github.com/gucodero/newman/internal/generator/testdata/bind",
+  "application": {
+    "func": "github.com/gucodero/newman/internal/generator/testdata/bind.NewmanApplication",
+    "file": "main.go",
+    "line": 72,
+    "column": 6,
+    "params": [
+      {
+        "param": "svc",
+        "module": 7,
+        "via": "value"
+      },
+      {
+        "param": "closer",
+        "module": 8,
+        "via": "value"
+      },
+      {
+        "param": "sql",
+        "module": 1,
+        "via": "value"
+      }
+    ]
+  },
+  "modules": [
+    {
+      "id": 0,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/bind.DB",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/bind.NewDBSingleton",
+      "file": "main.go",
+      "line": 19,
+      "column": 6,
+      "dependencies": [],
+      "method": "dbSingleton",
+      "replacer": "DBSingleton"
+    },
+    {
+      "id": 1,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/bind.SQLStore",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "closes": true,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/bind.NewSQLStoreSingleton",
+      "file": "main.go",
+      "line": 30,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "db",
+          "module": 0,
+          "via": "value"
+        }
+      ],
+      "method": "sqlStoreSingleton",
+      "replacer": "SQLStoreSingleton"
+    },
+    {
+      "id": 2,
+      "type": "github.com/gucodero/newman/internal/generator/testdata/bind.MemStore",
+      "name": "cache",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/bind.NewMemStoreFactory",
+      "file": "main.go",
+      "line": 39,
+      "column": 6,
+      "dependencies": [],
+      "method": "memStoreFactory",
+      "replacer": "MemStoreFactory"
+    },
+    {
+      "id": 3,
+      "type": "github.com/gucodero/newman/internal/generator/testdata/bind.fixed",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/bind.NewFixedFactory",
+      "file": "main.go",
+      "line": 50,
+      "column": 6,
+      "dependencies": [],
+      "method": "fixedFactory",
+      "replacer": "FixedFactory"
+    },
+    {
+      "id": 4,
+      "type": "github.com/gucodero/newman/internal/generator/testdata/bind.Store",
+      "kind": "bound",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/bind.NewSQLStoreSingleton",
+      "file": "main.go",
+      "line": 28,
+      "column": 1,
+      "dependencies": [
+        {
+          "module": 1,
+          "via": "value"
+        }
+      ],
+      "method": "sqlStoreSingletonAsStore",
+      "replacer": "SQLStoreSingletonAsStore"
+    },
+    {
+      "id": 5,
+      "type": "github.com/gucodero/newman/internal/generator/testdata/bind.Store",
+      "name": "cache",
+      "kind": "bound",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/bind.NewMemStoreFactory",
+      "file": "main.go",
+      "line": 38,
+      "column": 1,
+      "dependencies": [
+        {
+          "module": 2,
+          "via": "value"
+        }
+      ],
+      "method": "memStoreFactoryAsStore",
+      "replacer": "MemStoreFactoryAsStore"
+    },
+    {
+      "id": 6,
+      "type": "github.com/gucodero/newman/internal/generator/testdata/bind.Clock",
+      "kind": "bound",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/bind.NewFixedFactory",
+      "file": "main.go",
+      "line": 49,
+      "column": 1,
+      "dependencies": [
+        {
+          "module": 3,
+          "via": "value"
+        }
+      ],
+      "method": "fixedFactoryAsClock",
+      "replacer": "FixedFactoryAsClock"
+    },
+    {
+      "id": 7,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/bind.Service",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/bind.NewServiceFactory",
+      "file": "main.go",
+      "line": 61,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "store",
+          "module": 4,
+          "via": "value"
+        },
+        {
+          "param": "cache",
+          "module": 5,
+          "via": "value"
+        },
+        {
+          "param": "clock",
+          "module": 6,
+          "via": "value"
+        }
+      ],
+      "method": "serviceFactory",
+      "replacer": "ServiceFactory"
+    },
+    {
+      "id": 8,
+      "type": "io.Closer",
+      "kind": "bound",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/bind.NewSQLStoreSingleton",
+      "file": "main.go",
+      "line": 29,
+      "column": 1,
+      "dependencies": [
+        {
+          "module": 1,
+          "via": "value"
+        }
+      ],
+      "method": "sqlStoreSingletonAsCloser",
+      "replacer": "SQLStoreSingletonAsCloser"
+    },
+    {
+      "id": 9,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/bind.Report",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/bind.NewReportSingleton",
+      "file": "main.go",
+      "line": 67,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "clock",
+          "module": 6,
+          "via": "provider"
+        }
+      ],
+      "method": "reportSingleton",
+      "replacer": "ReportSingleton"
+    }
+  ]
+}

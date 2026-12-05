@@ -1,4 +1,4 @@
-c/c.go:9:6: newman: circular dependency detected
+c/c.go:9:6: newman: circular dependency detected (NM405)
 	   *c.C (c.NewCSingleton, singleton)
 	-> c.Pinger (main.NewPingerFactory, factory)
 	-> *a.A (a.NewASingleton, singleton)

@@ -1,0 +1,172 @@
+{
+  "package": "github.com/gucodero/newman/internal/generator/testdata/scopenames",
+  "application": {
+    "func": "github.com/gucodero/newman/internal/generator/testdata/scopenames.NewmanApplication",
+    "file": "main.go",
+    "line": 28,
+    "column": 6,
+    "params": [
+      {
+        "param": "c",
+        "module": 1,
+        "via": "value"
+      }
+    ]
+  },
+  "scope": {
+    "func": "github.com/gucodero/newman/internal/generator/testdata/scopenames.NewmanScope",
+    "file": "main.go",
+    "line": 12,
+    "column": 6,
+    "params": [
+      {
+        "param": "#0",
+        "module": 0,
+        "via": "value"
+      },
+      {
+        "param": "m",
+        "module": 3,
+        "via": "value"
+      },
+      {
+        "param": "p0",
+        "module": 2,
+        "via": "value"
+      },
+      {
+        "param": "s",
+        "module": 5,
+        "via": "value"
+      }
+    ]
+  },
+  "modules": [
+    {
+      "id": 0,
+      "type": "github.com/gucodero/newman/internal/generator/testdata/scopenames.Token",
+      "kind": "input",
+      "lifetime": "scoped",
+      "inScope": true,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/scopenames.NewmanScope",
+      "file": "main.go",
+      "line": 12,
+      "column": 18,
+      "dependencies": [],
+      "field": "input0"
+    },
+    {
+      "id": 1,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/scopenames.Clock",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/scopenames.NewClockFactory",
+      "file": "main.go",
+      "line": 16,
+      "column": 6,
+      "dependencies": [],
+      "method": "clockFactory",
+      "replacer": "ClockFactory"
+    },
+    {
+      "id": 2,
+      "type": "github.com/gucodero/newman/internal/generator/testdata/scopenames.Level",
+      "kind": "input",
+      "lifetime": "scoped",
+      "inScope": true,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/scopenames.NewmanScope",
+      "file": "main.go",
+      "line": 12,
+      "column": 35,
+      "dependencies": [],
+      "field": "input2"
+    },
+    {
+      "id": 3,
+      "type": "github.com/gucodero/newman/internal/generator/testdata/scopenames.Mode",
+      "kind": "input",
+      "lifetime": "scoped",
+      "inScope": true,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/scopenames.NewmanScope",
+      "file": "main.go",
+      "line": 12,
+      "column": 27,
+      "dependencies": [],
+      "field": "input1"
+    },
+    {
+      "id": 4,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/scopenames.A",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": true,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/scopenames.NewAFactory",
+      "file": "main.go",
+      "line": 20,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "t",
+          "module": 0,
+          "via": "value"
+        },
+        {
+          "param": "c",
+          "module": 1,
+          "via": "value"
+        }
+      ],
+      "method": "aFactory",
+      "replacer": "AFactory"
+    },
+    {
+      "id": 5,
+      "type": "github.com/gucodero/newman/internal/generator/testdata/scopenames.Shard",
+      "kind": "input",
+      "lifetime": "scoped",
+      "inScope": true,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/scopenames.NewmanScope",
+      "file": "main.go",
+      "line": 12,
+      "column": 45,
+      "dependencies": [],
+      "field": "input3"
+    },
+    {
+      "id": 6,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/scopenames.B",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": true,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/scopenames.NewBFactory",
+      "file": "main.go",
+      "line": 24,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "a",
+          "module": 4,
+          "via": "value"
+        },
+        {
+          "param": "m",
+          "module": 3,
+          "via": "value"
+        },
+        {
+          "param": "lvl",
+          "module": 2,
+          "via": "provider"
+        },
+        {
+          "param": "clock",
+          "module": 1,
+          "via": "provider"
+        }
+      ],
+      "method": "bFactory",
+      "replacer": "BFactory"
+    }
+  ]
+}

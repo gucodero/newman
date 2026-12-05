@@ -1,0 +1,103 @@
+{
+  "package": "github.com/gucodero/newman/internal/generator/testdata/named",
+  "application": {
+    "func": "github.com/gucodero/newman/internal/generator/testdata/named.NewmanApplication",
+    "file": "main.go",
+    "line": 27,
+    "column": 6,
+    "params": [
+      {
+        "param": "rep",
+        "module": 2,
+        "via": "value"
+      },
+      {
+        "param": "a",
+        "module": 3,
+        "via": "value"
+      },
+      {
+        "param": "r",
+        "module": 0,
+        "via": "value"
+      }
+    ]
+  },
+  "modules": [
+    {
+      "id": 0,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/named.DB",
+      "name": "replica",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/named.NewReplicaDBSingleton",
+      "file": "main.go",
+      "line": 11,
+      "column": 6,
+      "dependencies": [],
+      "method": "replicaDBSingleton",
+      "replacer": "ReplicaDBSingleton"
+    },
+    {
+      "id": 1,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/named.DB",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/named.NewDBSingleton",
+      "file": "main.go",
+      "line": 8,
+      "column": 6,
+      "dependencies": [],
+      "method": "dbSingleton",
+      "replacer": "DBSingleton"
+    },
+    {
+      "id": 2,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/named.Report",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/named.NewReportFactory",
+      "file": "main.go",
+      "line": 23,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "main",
+          "module": 1,
+          "via": "value"
+        },
+        {
+          "param": "read",
+          "module": 0,
+          "via": "value"
+        }
+      ],
+      "method": "reportFactory",
+      "replacer": "ReportFactory"
+    },
+    {
+      "id": 3,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/named.DB",
+      "name": "analytics",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/named.NewAnalyticsDBFactory",
+      "file": "main.go",
+      "line": 16,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "primary",
+          "module": 1,
+          "via": "value"
+        }
+      ],
+      "method": "analyticsDBFactory",
+      "replacer": "AnalyticsDBFactory"
+    }
+  ]
+}

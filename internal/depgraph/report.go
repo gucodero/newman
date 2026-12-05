@@ -9,6 +9,7 @@ import (
 	"github.com/dominikbraun/graph"
 
 	"github.com/gucodero/newman/internal/analysis"
+	"github.com/gucodero/newman/internal/diag"
 )
 
 // reportMissing reports that parameter q needs a module that does not
@@ -31,7 +32,7 @@ func (b *builder) reportMissing(q analysis.Param, consumer string) {
 	}
 
 	if ident != "" {
-		d := b.diags.Errorf(pos, "no provider for %s named %q, required by parameter %s of %s", want, ident, name, consumer)
+		d := b.diags.Report(diag.NoNamed, pos, "no provider for %s named %q, required by parameter %s of %s", want, ident, name, consumer)
 		if len(idents) > 0 {
 			d.Details = append(d.Details, fmt.Sprintf("named providers of %s: %s", want, strings.Join(idents, ", ")))
 		}
@@ -42,7 +43,7 @@ func (b *builder) reportMissing(q analysis.Param, consumer string) {
 		return
 	}
 	if len(named) > 0 {
-		d := b.diags.Errorf(pos, "no default provider for %s, required by parameter %s of %s", want, name, consumer)
+		d := b.diags.Report(diag.NoDefault, pos, "no default provider for %s, required by parameter %s of %s", want, name, consumer)
 		choose := "choose one with //newman:inject " + param + "=<name>"
 		if v := q.Var.Name(); v == "" || v == "_" {
 			// The directive needs the name of a parameter.
@@ -54,7 +55,7 @@ func (b *builder) reportMissing(q analysis.Param, consumer string) {
 		return
 	}
 
-	d := b.diags.Errorf(pos, "no provider for %s, required by parameter %s of %s", want, name, consumer)
+	d := b.diags.Report(diag.NoProvider, pos, "no provider for %s, required by parameter %s of %s", want, name, consumer)
 	for _, p := range b.providers {
 		switch {
 		case isPointerTo(t, p.Type) || isPointerTo(p.Type, t):
@@ -87,7 +88,7 @@ func (b *builder) reportCycle(from, to int) {
 	}
 	b.cycles[key] = true
 
-	d := b.diags.Errorf(b.pos(from), "circular dependency detected")
+	d := b.diags.Report(diag.Cycle, b.pos(from), "circular dependency detected")
 	for i, id := range cycle {
 		prefix := "   "
 		if i > 0 {

@@ -123,7 +123,7 @@ func Build(prog *analysis.Program) (*Graph, diag.List) {
 func (b *builder) order() []*analysis.Provider {
 	sorted, err := graph.StableTopologicalSort(b.dag, func(a, c int) bool { return a < c })
 	if err != nil {
-		b.diags.Errorf(token.Position{}, "computing initialization order: %v", err)
+		b.diags.Report(diag.Internal, token.Position{}, "computing initialization order: %v", err)
 		return nil
 	}
 	// Edges point from consumers to dependencies, so the topological order

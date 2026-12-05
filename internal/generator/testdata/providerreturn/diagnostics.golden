@@ -1,2 +1,2 @@
-main.go:7:6: newman: constructor main.NewTFactory must not return newman.Provider[*main.T]: newman creates providers
+main.go:7:6: newman: constructor main.NewTFactory must not return newman.Provider[*main.T]: newman creates providers (NM102)
 	return *main.T, and declare a parameter of type newman.Provider[*main.T] where it is needed

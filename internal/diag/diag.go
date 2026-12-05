@@ -25,6 +25,8 @@ const (
 type Diagnostic struct {
 	Pos      token.Position
 	Severity Severity
+	// Code identifies the problem; Explain documents it.
+	Code Code
 	// Message is the first line of the diagnostic.
 	Message string
 	// Details are extra lines (cycle paths, hints) printed indented below
@@ -32,9 +34,10 @@ type Diagnostic struct {
 	Details []string
 }
 
-// String formats the diagnostic like the Go compiler does:
+// String formats the diagnostic like the Go compiler does, with the code at
+// the end of the first line as staticcheck does:
 //
-//	file.go:12:6: newman: message
+//	file.go:12:6: newman: message (NM401)
 //		detail
 func (d Diagnostic) String() string { return d.format("") }
 
@@ -51,6 +54,9 @@ func (d Diagnostic) format(baseDir string) string {
 		b.WriteString("warning: ")
 	}
 	b.WriteString(d.Message)
+	if d.Code != "" {
+		b.WriteString(" (" + string(d.Code) + ")")
+	}
 	for _, line := range d.Details {
 		if baseDir != "" {
 			// Details may embed positions; shorten them like the main one.
@@ -77,18 +83,14 @@ func relativize(baseDir, filename string) string {
 // one Error-severity diagnostic is returned as an error by the generator.
 type List []Diagnostic
 
-// Errorf appends an error diagnostic.
-func (l *List) Errorf(pos token.Position, format string, args ...any) *Diagnostic {
-	return l.add(pos, Error, format, args...)
-}
-
-// Warnf appends a warning diagnostic.
-func (l *List) Warnf(pos token.Position, format string, args ...any) *Diagnostic {
-	return l.add(pos, Warning, format, args...)
-}
-
-func (l *List) add(pos token.Position, sev Severity, format string, args ...any) *Diagnostic {
-	*l = append(*l, Diagnostic{Pos: pos, Severity: sev, Message: fmt.Sprintf(format, args...)})
+// Report appends a diagnostic with the given code, whose severity it takes.
+// It panics if the code is not registered: that is a bug in newman.
+func (l *List) Report(code Code, pos token.Position, format string, args ...any) *Diagnostic {
+	info, ok := Explain(code)
+	if !ok {
+		panic("newman: unregistered diagnostic code " + string(code))
+	}
+	*l = append(*l, Diagnostic{Pos: pos, Severity: info.Severity, Code: code, Message: fmt.Sprintf(format, args...)})
 	return &(*l)[len(*l)-1]
 }
 

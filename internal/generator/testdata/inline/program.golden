@@ -1,0 +1,477 @@
+{
+  "package": "github.com/gucodero/newman/internal/generator/testdata/inline",
+  "application": {
+    "func": "github.com/gucodero/newman/internal/generator/testdata/inline.NewmanApplication",
+    "file": "main.go",
+    "line": 89,
+    "column": 6,
+    "params": [
+      {
+        "param": "t",
+        "module": 18,
+        "via": "value"
+      }
+    ]
+  },
+  "modules": [
+    {
+      "id": 0,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/inline.Config",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/inline.NewConfigSingleton",
+      "file": "main.go",
+      "line": 10,
+      "column": 6,
+      "dependencies": [],
+      "method": "configSingleton",
+      "replacer": "ConfigSingleton"
+    },
+    {
+      "id": 1,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/inline.T1",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/inline.NewT1Factory",
+      "file": "main.go",
+      "line": 14,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "cfg",
+          "module": 0,
+          "via": "value"
+        }
+      ],
+      "method": "t1Factory",
+      "replacer": "T1Factory"
+    },
+    {
+      "id": 2,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/inline.T2",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/inline.NewT2Factory",
+      "file": "main.go",
+      "line": 18,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "prev",
+          "module": 1,
+          "via": "value"
+        },
+        {
+          "param": "cfg",
+          "module": 0,
+          "via": "value"
+        }
+      ],
+      "method": "t2Factory",
+      "replacer": "T2Factory"
+    },
+    {
+      "id": 3,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/inline.T3",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/inline.NewT3Factory",
+      "file": "main.go",
+      "line": 22,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "prev",
+          "module": 2,
+          "via": "value"
+        },
+        {
+          "param": "cfg",
+          "module": 0,
+          "via": "value"
+        }
+      ],
+      "method": "t3Factory",
+      "replacer": "T3Factory"
+    },
+    {
+      "id": 4,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/inline.T4",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/inline.NewT4Factory",
+      "file": "main.go",
+      "line": 26,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "prev",
+          "module": 3,
+          "via": "value"
+        },
+        {
+          "param": "cfg",
+          "module": 0,
+          "via": "value"
+        }
+      ],
+      "method": "t4Factory",
+      "replacer": "T4Factory"
+    },
+    {
+      "id": 5,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/inline.T5",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/inline.NewT5Factory",
+      "file": "main.go",
+      "line": 30,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "prev",
+          "module": 4,
+          "via": "value"
+        },
+        {
+          "param": "cfg",
+          "module": 0,
+          "via": "value"
+        }
+      ],
+      "method": "t5Factory",
+      "replacer": "T5Factory"
+    },
+    {
+      "id": 6,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/inline.T6",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/inline.NewT6Factory",
+      "file": "main.go",
+      "line": 39,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "prev",
+          "module": 5,
+          "via": "value"
+        },
+        {
+          "param": "cfg",
+          "module": 0,
+          "via": "value"
+        }
+      ],
+      "method": "t6Factory",
+      "replacer": "T6Factory"
+    },
+    {
+      "id": 7,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/inline.T7",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/inline.NewT7Factory",
+      "file": "main.go",
+      "line": 43,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "prev",
+          "module": 6,
+          "via": "value"
+        },
+        {
+          "param": "cfg",
+          "module": 0,
+          "via": "value"
+        }
+      ],
+      "method": "t7Factory",
+      "replacer": "T7Factory"
+    },
+    {
+      "id": 8,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/inline.T8",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/inline.NewT8Factory",
+      "file": "main.go",
+      "line": 47,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "prev",
+          "module": 7,
+          "via": "value"
+        },
+        {
+          "param": "cfg",
+          "module": 0,
+          "via": "value"
+        }
+      ],
+      "method": "t8Factory",
+      "replacer": "T8Factory"
+    },
+    {
+      "id": 9,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/inline.T9",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/inline.NewT9Factory",
+      "file": "main.go",
+      "line": 51,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "prev",
+          "module": 8,
+          "via": "value"
+        },
+        {
+          "param": "cfg",
+          "module": 0,
+          "via": "value"
+        }
+      ],
+      "method": "t9Factory",
+      "replacer": "T9Factory"
+    },
+    {
+      "id": 10,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/inline.T10",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/inline.NewT10Factory",
+      "file": "main.go",
+      "line": 55,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "prev",
+          "module": 9,
+          "via": "value"
+        },
+        {
+          "param": "cfg",
+          "module": 0,
+          "via": "value"
+        }
+      ],
+      "method": "t10Factory",
+      "replacer": "T10Factory"
+    },
+    {
+      "id": 11,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/inline.T11",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/inline.NewT11Factory",
+      "file": "main.go",
+      "line": 59,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "prev",
+          "module": 10,
+          "via": "value"
+        },
+        {
+          "param": "cfg",
+          "module": 0,
+          "via": "value"
+        }
+      ],
+      "method": "t11Factory",
+      "replacer": "T11Factory"
+    },
+    {
+      "id": 12,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/inline.T12",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/inline.NewT12Factory",
+      "file": "main.go",
+      "line": 63,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "prev",
+          "module": 11,
+          "via": "value"
+        },
+        {
+          "param": "cfg",
+          "module": 0,
+          "via": "value"
+        }
+      ],
+      "method": "t12Factory",
+      "replacer": "T12Factory"
+    },
+    {
+      "id": 13,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/inline.T13",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/inline.NewT13Factory",
+      "file": "main.go",
+      "line": 67,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "prev",
+          "module": 12,
+          "via": "value"
+        },
+        {
+          "param": "cfg",
+          "module": 0,
+          "via": "value"
+        }
+      ],
+      "method": "t13Factory",
+      "replacer": "T13Factory"
+    },
+    {
+      "id": 14,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/inline.T14",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/inline.NewT14Factory",
+      "file": "main.go",
+      "line": 71,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "prev",
+          "module": 13,
+          "via": "value"
+        },
+        {
+          "param": "cfg",
+          "module": 0,
+          "via": "value"
+        }
+      ],
+      "method": "t14Factory",
+      "replacer": "T14Factory"
+    },
+    {
+      "id": 15,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/inline.T15",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/inline.NewT15Factory",
+      "file": "main.go",
+      "line": 75,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "prev",
+          "module": 14,
+          "via": "value"
+        },
+        {
+          "param": "cfg",
+          "module": 0,
+          "via": "value"
+        }
+      ],
+      "method": "t15Factory",
+      "replacer": "T15Factory"
+    },
+    {
+      "id": 16,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/inline.T16",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/inline.NewT16Factory",
+      "file": "main.go",
+      "line": 79,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "prev",
+          "module": 15,
+          "via": "value"
+        },
+        {
+          "param": "cfg",
+          "module": 0,
+          "via": "value"
+        }
+      ],
+      "method": "t16Factory",
+      "replacer": "T16Factory"
+    },
+    {
+      "id": 17,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/inline.T17",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/inline.NewT17Factory",
+      "file": "main.go",
+      "line": 83,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "prev",
+          "module": 16,
+          "via": "value"
+        },
+        {
+          "param": "cfg",
+          "module": 0,
+          "via": "value"
+        }
+      ],
+      "method": "t17Factory",
+      "replacer": "T17Factory"
+    },
+    {
+      "id": 18,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/inline.T18",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/inline.NewT18Factory",
+      "file": "main.go",
+      "line": 87,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "prev",
+          "module": 17,
+          "via": "value"
+        },
+        {
+          "param": "cfg",
+          "module": 0,
+          "via": "value"
+        }
+      ],
+      "method": "t18Factory",
+      "replacer": "T18Factory"
+    }
+  ]
+}

@@ -1,9 +1,9 @@
-main.go:15:6: newman: multiple providers for *main.DB named "replica"; each identifier must be used by one constructor of the type
+main.go:15:6: newman: multiple providers for *main.DB named "replica"; each identifier must be used by one constructor of the type (NM404)
 	main.NewOtherReplicaDBFactory at main.go:15:6
 	main.NewReplicaDBSingleton at main.go:12:6
-main.go:19:24: newman: no default provider for *main.DB, required by parameter db of main.NewServiceFactory
+main.go:19:24: newman: no default provider for *main.DB, required by parameter db of main.NewServiceFactory (NM402)
 	*main.DB has named providers replica: choose one with //newman:inject db=<name>
 	or declare a constructor that returns *main.DB without //newman:named
-main.go:22:23: newman: no provider for *main.Cache named "hot", required by parameter c of main.NewWorkerFactory
+main.go:22:23: newman: no provider for *main.Cache named "hot", required by parameter c of main.NewWorkerFactory (NM403)
 	*main.Cache also has a default provider; remove c from //newman:inject to use it
 	declare a constructor that returns *main.Cache with //newman:named hot above it
