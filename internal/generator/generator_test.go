@@ -18,6 +18,7 @@ import (
 	"golang.org/x/tools/go/packages"
 
 	"github.com/gucodero/newman/internal/analysis"
+	"github.com/gucodero/newman/internal/diag"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files of the fixtures and the generated files of the examples")
@@ -330,6 +331,20 @@ func TestGenerateCompiles(t *testing.T) {
 	}
 }
 
+// TestOutputDirectoryWithoutPackage passes -out in a directory that holds
+// none of the scanned packages.
+func TestOutputDirectoryWithoutPackage(t *testing.T) {
+	dir, err := filepath.Abs(fixture("ok"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = Run(Config{Dir: dir, Patterns: []string{"./..."}, Output: "nowhere/app_gen.go"})
+	diags, ok := AsDiagnostics(err)
+	if !ok || len(diags) != 1 || diags[0].Code != diag.OutputDirectory {
+		t.Fatalf("want one %s diagnostic, got %v", diag.OutputDirectory, err)
+	}
+}
+
 func TestGenerateErrors(t *testing.T) {
 	tests := []struct {
 		fixture string
@@ -382,6 +397,7 @@ func TestGenerateErrors(t *testing.T) {
 			"main.go:9:24: newman: NewmanApplication cannot depend on main.RequestID (parameter #0 of main.NewmanScope)",
 		}},
 		{"twoapps", []string{"NewmanApplication is declared in 2 packages", "declared at two/two.go:3:6"}},
+		{"mainctor", []string{"tool/main.go:6:6: newman: constructor main.NewToolSingleton is declared in another main package"}},
 		{"reserved", []string{"main.go:3:6: newman: newmanContainer is reserved"}},
 		{"noapp", []string{"newman: no NewmanApplication function found; declare one or pass -out"}},
 		// The golden file shows that nothing says there is no

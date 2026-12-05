@@ -1,21 +1,21 @@
-main.go:18:20: newman: parameter r of main.NewASingleton cannot receive *main.Report (main.NewReportFactory, factory): its constructor takes arguments (main.ID)
+main.go:18:20: newman: parameter r of main.NewASingleton cannot receive *main.Report (main.NewReportFactory, factory): its constructor takes arguments (main.ID) (NM407)
 	declare it as newman.Provider1[main.ID, *main.Report] and call it with them
-main.go:22:20: newman: parameter r of main.NewBSingleton has type newman.Provider[*main.Report], but *main.Report (main.NewReportFactory, factory) takes arguments (main.ID)
+main.go:22:20: newman: parameter r of main.NewBSingleton has type newman.Provider[*main.Report], but *main.Report (main.NewReportFactory, factory) takes arguments (main.ID) (NM407)
 	declare it as newman.Provider1[main.ID, *main.Report]
-main.go:26:20: newman: parameter r of main.NewCSingleton has type newman.Provider1[string, *main.Report], but *main.Report (main.NewReportFactory, factory) takes arguments (main.ID)
+main.go:26:20: newman: parameter r of main.NewCSingleton has type newman.Provider1[string, *main.Report], but *main.Report (main.NewReportFactory, factory) takes arguments (main.ID) (NM407)
 	declare it as newman.Provider1[main.ID, *main.Report]
-main.go:30:20: newman: parameter c of main.NewDSingleton has type newman.Provider1[main.ID, *main.Clock], but *main.Clock (main.NewClockFactory, factory) takes no arguments
+main.go:30:20: newman: parameter c of main.NewDSingleton has type newman.Provider1[main.ID, *main.Clock], but *main.Clock (main.NewClockFactory, factory) takes no arguments (NM407)
 	declare it as newman.Provider[*main.Clock], or mark parameters of its constructor with //newman:arg
-main.go:34:20: newman: newman.All[*main.Report] cannot hold *main.Report (main.NewReportFactory, factory): its constructor takes arguments (main.ID)
+main.go:34:20: newman: newman.All[*main.Report] cannot hold *main.Report (main.NewReportFactory, factory): its constructor takes arguments (main.ID) (NM406)
 	remove //newman:arg, or give the module another type
-main.go:43:6: newman: circular dependency detected
+main.go:43:6: newman: circular dependency detected (NM405)
 	   main.Route (main.NewRouteSingleton, singleton)
 	-> newman.All[main.Route] (every module of main.Route)
 	-> main.Route (main.NewRouteSingleton, singleton)
-main.go:56:20: newman: no provider for main.Store, required by parameter s of main.NewFSingleton
+main.go:56:20: newman: no provider for main.Store, required by parameter s of main.NewFSingleton (NM401)
 	hint: main.NewSQLStoreSingleton provides *main.SQLStore, which implements main.Store; add //newman:bind Store above it
 	declare a constructor New<Name>Factory or New<Name>Singleton that returns main.Store
-main.go:71:20: newman: no provider for any, required by parameter x of main.NewGSingleton
+main.go:71:20: newman: no provider for any, required by parameter x of main.NewGSingleton (NM401)
 	hint: main.NewASingleton provides *main.A, which implements any; add //newman:bind any above it
 	hint: main.NewBSingleton provides *main.B, which implements any; add //newman:bind any above it
 	hint: main.NewCSingleton provides *main.C, which implements any; add //newman:bind any above it

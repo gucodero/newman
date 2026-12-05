@@ -2,10 +2,13 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/gucodero/newman/internal/diag"
 )
 
 // chdir changes the working directory for the duration of the test; the CLI
@@ -114,7 +117,7 @@ func TestWritesFileAndWarnings(t *testing.T) {
 }
 
 func TestBadFlag(t *testing.T) {
-	for _, args := range [][]string{{"-nope"}, {"-check", "-dry-run"}} {
+	for _, args := range [][]string{{"-nope"}, {"-check", "-dry-run"}, {"-json", "-dry-run"}, {"-explain", "NM999"}} {
 		var stdout, stderr bytes.Buffer
 		if code := run(args, &stdout, &stderr); code != 2 {
 			t.Errorf("%v: exit code %d, want 2", args, code)
@@ -170,5 +173,69 @@ func TestDOTWriteError(t *testing.T) {
 	}
 	if stdout.Len() != 0 {
 		t.Errorf("unexpected stdout:\n%s", stdout.String())
+	}
+}
+
+// TestJSON checks -json: the outcome on stdout, nothing on stderr, and the
+// same exit status as the text output.
+func TestJSON(t *testing.T) {
+	chdir(t, filepath.Join("..", "..", "internal", "generator", "testdata", "cycle"))
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"-json", "./..."}, &stdout, &stderr); code != 1 {
+		t.Fatalf("exit code %d, want 1", code)
+	}
+	if stderr.Len() > 0 {
+		t.Errorf("stderr is not empty:\n%s", stderr.String())
+	}
+	var got jsonOutcome
+	if err := json.Unmarshal(stdout.Bytes(), &got); err != nil {
+		t.Fatalf("stdout is not JSON: %v\n%s", err, stdout.String())
+	}
+	if got.Version != jsonVersion || got.OK || got.Output != nil || len(got.Diagnostics) == 0 {
+		t.Fatalf("got %+v", got)
+	}
+	d := got.Diagnostics[0]
+	if !filepath.IsAbs(d.File) || !strings.HasSuffix(filepath.ToSlash(d.File), "/cycle/c/c.go") || d.Line != 9 || d.Column != 6 {
+		t.Errorf("position %s:%d:%d, want an absolute path to c/c.go:9:6", d.File, d.Line, d.Column)
+	}
+	if d.Severity != "error" || d.Code != "NM405" || d.Message != "circular dependency detected" || len(d.Details) == 0 {
+		t.Errorf("got %+v", d)
+	}
+	if want := diag.DocURL + "#nm405"; d.Doc != want {
+		t.Errorf("doc %q, want %q", d.Doc, want)
+	}
+}
+
+// TestJSONCheck checks the output of -json -check, which reports the state
+// of the generated file and the warnings.
+func TestJSONCheck(t *testing.T) {
+	chdir(t, filepath.Join("..", "..", "examples", "basic"))
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"-json", "-check", "."}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit code %d, stdout:\n%s", code, stdout.String())
+	}
+	var got jsonOutcome
+	if err := json.Unmarshal(stdout.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if !got.OK || got.Output == nil || got.Output.Status != fileUpToDate || got.Output.Modules == 0 ||
+		!strings.HasSuffix(filepath.ToSlash(got.Output.File), "/examples/basic/newman_gen.go") {
+		t.Errorf("got %+v, output %+v", got, got.Output)
+	}
+	if got.Diagnostics == nil {
+		t.Error("diagnostics must be an empty array, not null")
+	}
+}
+
+func TestExplain(t *testing.T) {
+	for _, code := range []string{"NM401", "nm401"} {
+		var stdout, stderr bytes.Buffer
+		if status := run([]string{"-explain", code}, &stdout, &stderr); status != 0 {
+			t.Fatalf("%s: exit code %d, stderr:\n%s", code, status, stderr.String())
+		}
+		out := stdout.String()
+		if !strings.HasPrefix(out, "NM401 (error): ") || !strings.HasSuffix(out, diag.DocURL+"#nm401\n") {
+			t.Errorf("%s:\n%s", code, out)
+		}
 	}
 }

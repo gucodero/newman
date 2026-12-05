@@ -1,0 +1,1 @@
+tool/main.go:6:6: newman: constructor main.NewToolSingleton is declared in another main package (github.com/gucodero/newman/internal/generator/testdata/mainctor/tool) and cannot be imported by github.com/gucodero/newman/internal/generator/testdata/mainctor (NM304)

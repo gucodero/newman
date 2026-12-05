@@ -11,6 +11,7 @@ import (
 	"github.com/dominikbraun/graph"
 
 	"github.com/gucodero/newman/internal/analysis"
+	"github.com/gucodero/newman/internal/diag"
 )
 
 // sameKey reports whether two providers provide the same module: the same
@@ -41,7 +42,7 @@ func (b *builder) dedupe() {
 		if p.Named != "" {
 			msg = "multiple providers for %s; each identifier must be used by one constructor of the type"
 		}
-		d := b.diags.Errorf(p.Pos, msg, p.KeyString())
+		d := b.diags.Report(diag.Duplicate, p.Pos, msg, p.KeyString())
 		for _, q := range append([]*analysis.Provider{p}, dups...) {
 			d.Details = append(d.Details, fmt.Sprintf("%s at %s", q.Name(), q.Pos))
 		}
@@ -113,7 +114,7 @@ func (b *builder) addEdge(from, to int, attrs ...func(*graph.EdgeProperties)) {
 	case errors.Is(err, graph.ErrEdgeCreatesCycle):
 		b.reportCycle(from, to)
 	default:
-		b.diags.Errorf(b.pos(from), "adding dependency %s -> %s: %v", b.label(from), b.label(to), err)
+		b.diags.Report(diag.Internal, b.pos(from), "adding dependency %s -> %s: %v", b.label(from), b.label(to), err)
 	}
 }
 
@@ -139,7 +140,7 @@ func (b *builder) collection(all, elem types.Type, pos token.Position) int {
 	id := b.add(p)
 	b.deps[p] = elems
 	if len(elems) == 0 {
-		d := b.diags.Warnf(p.Pos, "%s is empty: no module provides %s", p.TypeString(), analysis.TypeString(elem))
+		d := b.diags.Report(diag.EmptyCollection, p.Pos, "%s is empty: no module provides %s", p.TypeString(), analysis.TypeString(elem))
 		for _, q := range b.providers {
 			if isPointerTo(elem, q.Type) || isPointerTo(q.Type, elem) {
 				d.Details = append(d.Details, fmt.Sprintf("hint: %s provides %s; did you mean that type?", q.Name(), q.TypeString()))
@@ -148,7 +149,7 @@ func (b *builder) collection(all, elem types.Type, pos token.Position) int {
 	}
 	for _, q := range elems {
 		if q.TakesArgs() {
-			d := b.diags.Errorf(p.Pos, "%s cannot hold %s: its constructor takes arguments (%s)", p.TypeString(), q.Describe(), analysis.TypeList(q.ArgTypes()))
+			d := b.diags.Report(diag.CollectedArgs, p.Pos, "%s cannot hold %s: its constructor takes arguments (%s)", p.TypeString(), q.Describe(), analysis.TypeList(q.ArgTypes()))
 			d.Details = append(d.Details, "remove //newman:arg, or give the module another type")
 			continue
 		}
@@ -170,13 +171,13 @@ func (b *builder) checkArgs(q analysis.Param, dep *analysis.Provider, consumer s
 	want := providerType(dep)
 	switch {
 	case len(args) > 0 && !q.Deferred:
-		d := b.diags.Errorf(pos, "parameter %s of %s cannot receive %s: its constructor takes arguments (%s)", name, consumer, dep.Describe(), analysis.TypeList(args))
+		d := b.diags.Report(diag.ArgsMismatch, pos, "parameter %s of %s cannot receive %s: its constructor takes arguments (%s)", name, consumer, dep.Describe(), analysis.TypeList(args))
 		d.Details = append(d.Details, fmt.Sprintf("declare it as %s and call it with them", want))
 	case len(args) > 0:
-		d := b.diags.Errorf(pos, "parameter %s of %s has type %s, but %s takes arguments (%s)", name, consumer, analysis.TypeString(q.Var.Type()), dep.Describe(), analysis.TypeList(args))
+		d := b.diags.Report(diag.ArgsMismatch, pos, "parameter %s of %s has type %s, but %s takes arguments (%s)", name, consumer, analysis.TypeString(q.Var.Type()), dep.Describe(), analysis.TypeList(args))
 		d.Details = append(d.Details, fmt.Sprintf("declare it as %s", want))
 	default:
-		d := b.diags.Errorf(pos, "parameter %s of %s has type %s, but %s takes no arguments", name, consumer, analysis.TypeString(q.Var.Type()), dep.Describe())
+		d := b.diags.Report(diag.ArgsMismatch, pos, "parameter %s of %s has type %s, but %s takes no arguments", name, consumer, analysis.TypeString(q.Var.Type()), dep.Describe())
 		d.Details = append(d.Details, fmt.Sprintf("declare it as %s, or mark parameters of its constructor with //newman:arg", want))
 	}
 }

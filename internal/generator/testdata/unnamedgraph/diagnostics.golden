@@ -1,2 +1,2 @@
-main.go:9:24: newman: NewmanApplication cannot depend on main.RequestID (parameter #0 of main.NewmanScope), which is scoped: there is one per scope, and NewmanApplication outlives every scope
+main.go:9:24: newman: NewmanApplication cannot depend on main.RequestID (parameter #0 of main.NewmanScope), which is scoped: there is one per scope, and NewmanApplication outlives every scope (NM501)
 	resolve it inside a scope: newmanBeginScope(...) and its methods

@@ -202,7 +202,7 @@ Un singleton que depende de una factory recibe **una** instancia de esa factory
 para toda su vida; newman lo avisa con un *warning* (dependencia cautiva):
 
 ```
-main.go:9:6: newman: warning: singleton main.NewCacheSingleton depends on factory main.NewRequestFactory; it will keep a single *main.Request for its whole life
+main.go:9:6: newman: warning: singleton main.NewCacheSingleton depends on factory main.NewRequestFactory; it will keep a single *main.Request for its whole life (NM502)
 	to get a new one when needed, declare the parameter as newman.Provider[*main.Request]
 ```
 
@@ -380,7 +380,7 @@ func serveCheckout(w http.ResponseWriter, r *http.Request) {
   `NewmanApplication`. Es un error al generar, con la ruta completa:
 
   ```
-  main.go:20:24: newman: singleton main.NewCacheSingleton cannot depend on *main.Tx (main.NewTxScoped, scoped), which is scoped: there is one per scope, and singleton main.NewCacheSingleton outlives every scope
+  main.go:20:24: newman: singleton main.NewCacheSingleton cannot depend on *main.Tx (main.NewTxScoped, scoped), which is scoped: there is one per scope, and singleton main.NewCacheSingleton outlives every scope (NM501)
   	path: main.NewCacheSingleton -> main.NewRepoFactory -> main.NewTxScoped
   	make it scoped too (New<Name>Scoped), or pass the value as an argument to the method that needs it
   ```
@@ -466,15 +466,15 @@ Reglas:
 Errores que detecta `go generate`:
 
 ```
-main.go:19:24: newman: no default provider for *main.DB, required by parameter db of main.NewServiceFactory
+main.go:19:24: newman: no default provider for *main.DB, required by parameter db of main.NewServiceFactory (NM402)
 	*main.DB has named providers replica: choose one with //newman:inject db=<name>
 	or declare a constructor that returns *main.DB without //newman:named
-main.go:22:23: newman: no provider for *main.Cache named "hot", required by parameter c of main.NewWorkerFactory
+main.go:22:23: newman: no provider for *main.Cache named "hot", required by parameter c of main.NewWorkerFactory (NM403)
 	*main.Cache also has a default provider; remove c from //newman:inject to use it
 	declare a constructor that returns *main.Cache with //newman:named hot above it
-main.go:10:1: newman: unknown directive //newman:nmed; did you mean //newman:named?
-main.go:19:1: newman: //newman:named must be in the doc comment of a function, right above it (no blank line in between)
-main.go:26:1: newman: //newman:inject refers to parameter x; constructor main.NewEFactory has parameters a
+main.go:10:1: newman: unknown directive //newman:nmed; did you mean //newman:named? (NM201)
+main.go:19:1: newman: //newman:named must be in the doc comment of a function, right above it (no blank line in between) (NM203)
+main.go:26:1: newman: //newman:inject refers to parameter x; constructor main.NewEFactory has parameters a (NM204)
 ```
 
 También: identificadores duplicados o inválidos, directivas mal formadas,
@@ -665,10 +665,22 @@ Todos los errores se acumulan (no sólo el primero), se ordenan por posición y
 se imprimen con el formato del compilador de Go; `go generate` termina con
 código 1.
 
+Cada diagnóstico termina con un **código estable**, como `(NM401)`, que no
+cambia de significado entre versiones. [doc/diagnostics.md](doc/diagnostics.md)
+explica cada uno: por qué es un problema y cómo corregirlo. Lo mismo, sin salir
+de la terminal:
+
+```sh
+newman -explain NM401
+```
+
+Para herramientas y agentes, `-json` entrega el resultado en JSON (ver
+[CLI](#cli)).
+
 **Dependencia circular** (con la ruta completa del ciclo):
 
 ```
-c/c.go:9:6: newman: circular dependency detected
+c/c.go:9:6: newman: circular dependency detected (NM405)
 	   *c.C (c.NewCSingleton, singleton)
 	-> c.Pinger (main.NewPingerFactory, factory)
 	-> *a.A (a.NewASingleton, singleton)
@@ -680,10 +692,10 @@ c/c.go:9:6: newman: circular dependency detected
 confusión entre `T` y `*T`):
 
 ```
-main.go:17:24: newman: no provider for main.Store, required by parameter s of main.NewServiceFactory
+main.go:17:24: newman: no provider for main.Store, required by parameter s of main.NewServiceFactory (NM401)
 	hint: main.NewSQLStoreSingleton provides *main.SQLStore, which implements main.Store; add //newman:bind Store above it
 	declare a constructor New<Name>Factory or New<Name>Singleton that returns main.Store
-main.go:17:33: newman: no provider for *main.Config, required by parameter c of main.NewServiceFactory
+main.go:17:33: newman: no provider for *main.Config, required by parameter c of main.NewServiceFactory (NM401)
 	hint: main.NewConfigSingleton provides main.Config; did you mean that type?
 	declare a constructor New<Name>Factory or New<Name>Singleton that returns *main.Config
 ```
@@ -691,7 +703,7 @@ main.go:17:33: newman: no provider for *main.Config, required by parameter c of 
 **Proveedores duplicados**:
 
 ```
-main.go:5:6: newman: multiple providers for *main.DB; a type must have at most one default constructor; give the others an identifier with //newman:named <name>
+main.go:5:6: newman: multiple providers for *main.DB; a type must have at most one default constructor; give the others an identifier with //newman:named <name> (NM404)
 	main.NewDBSingleton at main.go:5:6
 	main.NewDatabaseFactory at main.go:7:6
 ```
@@ -699,18 +711,18 @@ main.go:5:6: newman: multiple providers for *main.DB; a type must have at most o
 **Firmas inválidas**:
 
 ```
-main.go:5:6: newman: constructor main.NewVariadicFactory must not be variadic
-main.go:7:6: newman: constructor main.NewGenericSingleton must not be generic
-main.go:11:6: newman: constructor main.NewTwoValuesSingleton must return T or (T, error); it returns (*main.T, *main.T)
-main.go:20:6: newman: NewmanApplication must return nothing or error; it returns int
+main.go:5:6: newman: constructor main.NewVariadicFactory must not be variadic (NM104)
+main.go:7:6: newman: constructor main.NewGenericSingleton must not be generic (NM104)
+main.go:11:6: newman: constructor main.NewTwoValuesSingleton must return T or (T, error); it returns (*main.T, *main.T) (NM101)
+main.go:20:6: newman: NewmanApplication must return nothing or error; it returns int (NM105)
 ```
 
 **Scopes**: un singleton o `NewmanApplication` que depende de algo scoped (ver
 [Scopes](#scopes-valores-por-petición)), y un `NewmanScope` inválido:
 
 ```
-main.go:14:6: newman: NewmanScope must return nothing; it returns int
-main.go:14:21: newman: parameters a and b of NewmanScope have the same type context.Context; give each value its own type (type RequestID string)
+main.go:14:6: newman: NewmanScope must return nothing; it returns int (NM106)
+main.go:14:21: newman: parameters a and b of NewmanScope have the same type context.Context; give each value its own type (type RequestID string) (NM106)
 ```
 
 **Directivas y tipos de newman**: `//newman:eager` fuera de un singleton,
@@ -720,11 +732,11 @@ implementa, un módulo con argumentos pedido sin su provider, una colección con
 `//newman:inject` y constructores que devuelven un provider o un `newman.All`:
 
 ```
-main.go:18:20: newman: parameter r of main.NewASingleton cannot receive *main.Report (main.NewReportFactory, factory): its constructor takes arguments (main.ID)
+main.go:18:20: newman: parameter r of main.NewASingleton cannot receive *main.Report (main.NewReportFactory, factory): its constructor takes arguments (main.ID) (NM407)
 	declare it as newman.Provider1[main.ID, *main.Report] and call it with them
-main.go:25:1: newman: //newman:bind Putter: main.NewESingleton returns main.T, which does not implement main.Putter
+main.go:25:1: newman: //newman:bind Putter: main.NewESingleton returns main.T, which does not implement main.Putter (NM208)
 	missing method Put
-main.go:59:35: newman: warning: newman.All[main.Plugin] is empty: no module provides main.Plugin
+main.go:59:35: newman: warning: newman.All[main.Plugin] is empty: no module provides main.Plugin (NM408)
 ```
 
 Otros: constructores o tipos no exportados de otros paquetes (también un
@@ -771,6 +783,9 @@ newman [flags] [packages]
   -dry-run    imprime el código generado en stdout en lugar de escribirlo
   -check      no escribe nada; termina con código 1 si newman_gen.go falta o
               no coincide con lo que newman generaría (para CI)
+  -json       escribe el resultado en JSON en stdout, en lugar de texto en stderr
+  -explain NM401
+              muestra la documentación de un código de diagnóstico y termina
 ```
 
 En CI, `go run github.com/gucodero/newman/cmd/newman -check ./...` detecta un
@@ -781,6 +796,35 @@ newman: newman_gen.go is out of date; run go generate
 ```
 
 - `packages` son patrones de `go list` (`./...`, `./cmd/api`, ...); por defecto `.`.
+- Con `-json` la salida es un objeto con el mismo código de salida que el
+  texto. Las rutas son absolutas, y cada diagnóstico trae su código y el
+  enlace a su documentación. `output` describe el archivo generado, y su
+  `status` es `written`, `up-to-date`, `out-of-date` o `missing`. Un cambio que
+  pueda romper a quien lo lee incrementa `version`. No se combina con
+  `-dry-run`, que también escribe en stdout.
+
+  ```json
+  {
+    "version": 1,
+    "ok": false,
+    "diagnostics": [
+      {
+        "file": "/home/ana/app/main.go",
+        "line": 17,
+        "column": 33,
+        "severity": "error",
+        "code": "NM401",
+        "message": "no provider for *main.Config, required by parameter c of main.NewServiceFactory",
+        "details": [
+          "hint: main.NewConfigSingleton provides main.Config; did you mean that type?",
+          "declare a constructor New<Name>Factory or New<Name>Singleton that returns *main.Config"
+        ],
+        "doc": "https://github.com/gucodero/newman/blob/main/doc/diagnostics.md#nm401"
+      }
+    ]
+  }
+  ```
+
 - Sin `NewmanApplication` debes indicar `-out` dentro de uno de los paquetes
   analizados; entonces se genera todo menos `runApp`: el container,
   `newmanReplace` y, cuando corresponde, `newmanClose` (si algún singleton

@@ -1,6 +1,6 @@
-main.go:11:6: newman: circular dependency detected
+main.go:11:6: newman: circular dependency detected (NM405)
 	   *main.B (main.NewBFactory, factory)
 	-> *main.A (main.NewAFactory, factory)
 	-> *main.B (main.NewBFactory, factory)
-main.go:17:18: newman: no provider for *main.Missing, required by parameter missing (newman.Provider[*main.Missing]) of main.NewCFactory
+main.go:17:18: newman: no provider for *main.Missing, required by parameter missing (newman.Provider[*main.Missing]) of main.NewCFactory (NM401)
 	declare a constructor New<Name>Factory or New<Name>Singleton that returns *main.Missing

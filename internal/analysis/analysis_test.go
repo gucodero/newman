@@ -206,8 +206,8 @@ func TestLoadNoPackages(t *testing.T) {
 		t.Fatalf("got %d diagnostics, want 1:\n%s", len(diags), diags)
 	}
 	d := diags[0]
-	if d.Severity != diag.Error || d.Pos.IsValid() {
-		t.Errorf("got %+v, want an error without a position", d)
+	if d.Code != diag.NoPackages || d.Pos.IsValid() {
+		t.Errorf("got %+v, want %s without a position", d, diag.NoPackages)
 	}
 	if want := "no packages matched ./..."; d.Message != want {
 		t.Errorf("message %q, want %q", d.Message, want)

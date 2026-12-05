@@ -97,9 +97,11 @@ Then: `go generate ./... && go run .`
 
 ## CLI
 
-`newman [-out file] [-tags list] [-dot file] [-dry-run | -check] [packages]` — `-check` writes nothing and exits 1 if newman_gen.go is missing or out of date (use in CI) — default package pattern `.`; default output `newman_gen.go` next to NewmanApplication; `-out` is required when there is no NewmanApplication (then everything but runApp is generated: newmanContainer, newmanReplace and, when they apply, newmanClose and newmanBeginScope). Exit code 1 on diagnostics, 2 on bad flags.
+`newman [-out file] [-tags list] [-dot file] [-dry-run | -check] [-json] [packages]` — `-check` writes nothing and exits 1 if newman_gen.go is missing or out of date (use in CI) — `-json` prints `{"version":1,"ok":bool,"error"?:string,"diagnostics":[{"file","line","column","severity","code","message","details","doc"}],"output"?:{"file","status":"written|up-to-date|out-of-date|missing","modules"}}` on stdout instead of text on stderr (absolute paths; not with -dry-run) — `newman -explain NM401` prints why a diagnostic happens and how to fix it — default package pattern `.`; default output `newman_gen.go` next to NewmanApplication; `-out` is required when there is no NewmanApplication (then everything but runApp is generated: newmanContainer, newmanReplace and, when they apply, newmanClose and newmanBeginScope). Exit code 1 on diagnostics, 2 on bad flags.
 
-## Diagnostics (printed as file:line:col: newman: ...)
+## Diagnostics (printed as file:line:col: newman: ... (NMxxx))
+
+Every diagnostic ends with a stable code; `newman -explain <code>` and doc/diagnostics.md explain each one. NM0xx loading and output, NM1xx declarations, NM2xx directives, NM3xx access from the output package, NM4xx the graph (NM401 no provider, NM402 only named providers, NM403 no provider with that name, NM404 duplicates, NM405 cycle), NM5xx scopes (NM501 outlives a scope, NM502 captive dependency warning), NM901 bug in newman.
 
 - `circular dependency detected` followed by the full path `A -> B -> ... -> A`.
 - `no provider for T, required by parameter p of pkg.NewXFactory` with hints (interface implementations, `T` vs `*T`).
