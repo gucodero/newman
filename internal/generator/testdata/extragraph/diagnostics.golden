@@ -14,7 +14,7 @@ main.go:43:6: newman: circular dependency detected (NM405)
 	-> main.Route (main.NewRouteSingleton, singleton)
 main.go:56:20: newman: no provider for main.Store, required by parameter s of main.NewFSingleton (NM401)
 	hint: main.NewSQLStoreSingleton provides *main.SQLStore, which implements main.Store; add //newman:bind Store above it
-	declare a constructor New<Name>Factory or New<Name>Singleton that returns main.Store
+	declare a constructor New<Name>Singleton, New<Name>Factory or New<Name>Scoped that returns main.Store, or make it a module with a rule of newman.yaml
 main.go:71:20: newman: no provider for any, required by parameter x of main.NewGSingleton (NM401)
 	hint: main.NewASingleton provides *main.A, which implements any; add //newman:bind any above it
 	hint: main.NewBSingleton provides *main.B, which implements any; add //newman:bind any above it
@@ -28,4 +28,4 @@ main.go:71:20: newman: no provider for any, required by parameter x of main.NewG
 	hint: main.NewReportFactory provides *main.Report, which implements any; add //newman:bind any above it
 	hint: main.NewRouteSingleton provides main.Route, which implements any; add //newman:bind any above it
 	hint: main.NewSQLStoreSingleton provides *main.SQLStore, which implements any; add //newman:bind any above it
-	declare a constructor New<Name>Factory or New<Name>Singleton that returns any
+	declare a constructor New<Name>Singleton, New<Name>Factory or New<Name>Scoped that returns any, or make it a module with a rule of newman.yaml

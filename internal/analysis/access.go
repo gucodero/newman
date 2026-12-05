@@ -90,6 +90,11 @@ func (a *accessChecker) checkConstructor(p *Provider) {
 				p.Name(), fpkg.Path(), a.out.Path())
 			return
 		}
+		if !p.Func.Exported() && p.Struct != nil {
+			a.diags.Report(diag.UnexportedFunc, p.Pos, "struct module %s is unexported, so is its constructor %s, which package %s cannot call; export the type or generate in its package",
+				p.Struct.Name(), p.Func.Name(), a.out.Path())
+			return
+		}
 		if !p.Func.Exported() {
 			a.diags.Report(diag.UnexportedFunc, p.Pos, "constructor %s is unexported and cannot be called from package %s; export it or move it to that package",
 				p.Name(), a.out.Path())

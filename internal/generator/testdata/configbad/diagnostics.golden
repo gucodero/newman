@@ -1,4 +1,4 @@
-newman.yaml:1:10: newman: unsupported version 2; this newman reads version 1 (NM601)
+newman.yaml:1:10: newman: unsupported version 2; this newman reads version: 1, a number (NM601)
 newman.yaml:3:12: newman: funcs "Make*Client" must start with New, like the name of every constructor (NM601)
 newman.yaml:5:12: newman: funcs "New[Client" is not a valid pattern: use * for any text, ? for one character and [...] for a class (NM601)
 newman.yaml:6:15: newman: unknown lifetime "forever"; it is auto, singleton, factory or scoped (NM601)

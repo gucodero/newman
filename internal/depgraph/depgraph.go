@@ -45,6 +45,8 @@ type Graph struct {
 	InScope map[*analysis.Provider]bool
 
 	dag graph.Graph[int, int]
+	// vertices are the providers by vertex, for WriteDOT.
+	vertices []*analysis.Provider
 }
 
 // builder carries the state used while constructing a Graph.
@@ -103,6 +105,7 @@ func Build(prog *analysis.Program) (*Graph, diag.List) {
 	}
 
 	g := &Graph{
+		vertices:    b.providers,
 		Order:       order,
 		Deps:        b.deps,
 		Application: prog.Application,

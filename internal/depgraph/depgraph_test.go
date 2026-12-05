@@ -9,15 +9,22 @@ import (
 	"testing"
 
 	"github.com/gucodero/newman/internal/analysis"
+	"github.com/gucodero/newman/internal/config"
 	"github.com/gucodero/newman/internal/diag"
 )
 
 func load(t *testing.T, name string) *analysis.Program {
 	t.Helper()
-	prog, diags, err := analysis.Load(analysis.Config{
-		Dir:      filepath.Join("..", "generator", "testdata", name),
-		Patterns: []string{"./..."},
-	})
+	dir := filepath.Join("..", "generator", "testdata", name)
+	conf, diags, err := config.Load(dir)
+	if err != nil || diags.HasErrors() {
+		t.Fatalf("config.Load(%s): %v\n%s", name, err, diags)
+	}
+	var rules []*config.Rule
+	if conf != nil {
+		rules = conf.Rules
+	}
+	prog, diags, err := analysis.Load(analysis.Config{Dir: dir, Patterns: []string{"./..."}, Rules: rules})
 	if err != nil || diags.HasErrors() {
 		t.Fatalf("Load(%s): %v\n%s", name, err, diags)
 	}
@@ -433,5 +440,27 @@ func TestCycleReportedOnce(t *testing.T) {
 	}
 	if n := strings.Count(diags.Error(), "circular dependency detected"); n != 1 {
 		t.Errorf("the cycle is reported %d times, want 1:\n%s", n, diags)
+	}
+}
+
+// TestWriteDOTAuto checks that the DOT shows the lifetime that Build inferred
+// for an auto module, which becomes scoped when it depends on the scope.
+func TestWriteDOTAuto(t *testing.T) {
+	g, diags := build(t, "auto")
+	if g == nil {
+		t.Fatalf("Build:\n%s", diags)
+	}
+	var buf bytes.Buffer
+	if err := g.WriteDOT(&buf); err != nil {
+		t.Fatal(err)
+	}
+	dot := buf.String()
+	for _, want := range []string{
+		`main.NewRequestService (scoped)", shape="box", style="rounded"`,
+		`main.NewConfigService (singleton)", shape="box", style="bold"`,
+	} {
+		if !strings.Contains(dot, want) {
+			t.Errorf("DOT misses %s:\n%s", want, dot)
+		}
 	}
 }

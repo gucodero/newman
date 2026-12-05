@@ -20,6 +20,7 @@ Este archivo se genera desde `internal/diag/codes.go`
 | [NM002](#nm002) | error | Ningún paquete coincide con los patrones |
 | [NM003](#nm003) | error | No hay NewmanApplication |
 | [NM004](#nm004) | error | El directorio de -out no tiene ningún paquete escaneado |
+| [NM005](#nm005) | error | -out está en otro paquete que NewmanApplication |
 | [NM101](#nm101) | error | El constructor no devuelve T ni (T, error) |
 | [NM102](#nm102) | error | El constructor devuelve un newman.Provider |
 | [NM103](#nm103) | error | El constructor devuelve un newman.All |
@@ -102,6 +103,17 @@ El archivo de `-out` tiene que ir en el directorio de uno de los paquetes que
 newman analiza, porque pasa a formar parte de ese paquete.
 
 Revisa la ruta, o incluye ese paquete en los patrones.
+
+<a id="nm005"></a>
+
+## NM005: -out está en otro paquete que NewmanApplication
+
+El archivo generado declara `runApp`, que llama a `NewmanApplication` y que el
+programa usa desde ese mismo paquete. Con `-out` en otro paquete, `runApp`
+quedaría fuera de su alcance y el programa no compilaría.
+
+Quita `-out` para generar junto a `NewmanApplication`, o pon la ruta en el
+directorio de su paquete.
 
 <a id="nm101"></a>
 

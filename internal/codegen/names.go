@@ -19,7 +19,7 @@ func (gen *generator) nameModules() {
 	// receivers. Module methods cannot take these names, because of how they
 	// are derived; the values of NewmanScope, named after its parameters, can.
 	used := map[string]bool{"container": true, "containerOnce": true, "setup": true, "register": true,
-		"replacements": true, "End": true, "s": true, "m": true}
+		"close": true, "replacements": true, "End": true, "s": true, "m": true}
 	for _, id := range analysis.GeneratedIdents {
 		used[id] = true
 	}

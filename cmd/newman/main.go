@@ -80,6 +80,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "newman: -check and -dry-run cannot be used together")
 		return 2
 	}
+	if *check && *dot != "" {
+		fmt.Fprintln(stderr, "newman: -check writes nothing, so it cannot be used with -dot")
+		return 2
+	}
 	if *inspect {
 		*asJSON = true
 	}
@@ -94,8 +98,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	cfg := generator.Config{Dir: cwd, Patterns: fs.Args(), Output: *out}
-	if *tags != "" {
-		cfg.Tags = strings.Split(*tags, ",")
+	for t := range strings.SplitSeq(*tags, ",") {
+		if t = strings.TrimSpace(t); t != "" {
+			cfg.Tags = append(cfg.Tags, t)
+		}
 	}
 	o := generate(cfg, *dot, *dryRun, *check, stdout)
 	if *inspect && o.res != nil {

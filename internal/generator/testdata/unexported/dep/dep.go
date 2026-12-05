@@ -49,3 +49,6 @@ func NewIndexSingleton(newman.All[getter]) *Index { return &Index{} }
 func NewAnonFactory() struct{ f int } { return struct{ f int }{} }
 
 func NewDoerFactory() interface{ do() } { return nil }
+
+// An unexported struct module: its constructor newWorker is unexported too.
+type worker struct{}

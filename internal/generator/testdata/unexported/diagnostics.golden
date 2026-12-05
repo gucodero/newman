@@ -6,3 +6,4 @@ dep/dep.go:40:25: newman: parameter all of dep.NewRouterSingleton needs newman.A
 dep/dep.go:45:24: newman: parameter #0 of dep.NewIndexSingleton needs newman.All[dep.getter], which uses dep.getter, unexported in package github.com/gucodero/newman/internal/generator/testdata/unexported/dep (NM302)
 dep/dep.go:49:6: newman: constructor dep.NewAnonFactory returns struct{f int}, which uses dep.f, unexported in package github.com/gucodero/newman/internal/generator/testdata/unexported/dep (NM302)
 dep/dep.go:51:6: newman: constructor dep.NewDoerFactory returns interface{do()}, which uses dep.do, unexported in package github.com/gucodero/newman/internal/generator/testdata/unexported/dep (NM302)
+dep/dep.go:54:6: newman: struct module worker is unexported, so is its constructor newWorker, which package github.com/gucodero/newman/internal/generator/testdata/unexported cannot call; export the type or generate in its package (NM306)

@@ -137,12 +137,11 @@ func loadPackages(cfg Config) ([]*packages.Package, diag.List, error) {
 	if len(patterns) == 0 {
 		patterns = []string{"."}
 	}
-	tags := append([]string{BuildTag}, cfg.Tags...)
 	pcfg := &packages.Config{
 		Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax |
 			packages.NeedTypes | packages.NeedTypesInfo | packages.NeedImports,
 		Dir:        cfg.Dir,
-		BuildFlags: []string{"-tags=" + strings.Join(tags, ",")},
+		BuildFlags: []string{TagsFlag(cfg.Dir, append([]string{BuildTag}, cfg.Tags...))},
 	}
 	pkgs, err := packages.Load(pcfg, patterns...)
 	if err != nil {
