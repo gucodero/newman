@@ -8,8 +8,9 @@
 //     their dependencies and writes a newman_gen.go file that wires everything
 //     together without reflection.
 //   - This small runtime package, used by the generated code, which provides a
-//     thread-safe lazy holder ([Lazy]), [Provider] and a typed service
-//     container ([Container], [Resolve]) for lookups decided at run time.
+//     thread-safe lazy holder ([Lazy]), [Provider] and its variants with
+//     arguments, [All] and a typed service container ([Container],
+//     [Resolve]) for lookups decided at run time.
 //
 // # Conventions
 //
@@ -44,6 +45,15 @@
 //
 //	func NewHandlerSingleton(newReport newman.Provider[*Report]) *Handler
 //
+// A factory may also take values known only at run time: mark those
+// parameters with //newman:arg, and receive the module through [Provider1],
+// [Provider2] or [Provider3], which take them as arguments:
+//
+//	//newman:arg user
+//	func NewReportFactory(db *sql.DB, user UserID) *Report
+//
+//	func NewHandlerSingleton(newReport newman.Provider1[UserID, *Report]) *Handler
+//
 // # Several instances of a type
 //
 // A type has at most one default constructor plus any number of named ones,
@@ -58,6 +68,20 @@
 //	func NewReportFactory(db *sql.DB) *Report
 //
 // When the name is only known at run time, resolve it with [ResolveNamed].
+// A parameter of type [All][T] receives every module of type T: the default
+// one, then the named ones by identifier.
+//
+// # Interfaces and start-up
+//
+// The //newman:bind directive makes a constructor that returns a concrete
+// type provide interfaces too, with the same value:
+//
+//	//newman:bind Store
+//	func NewSQLStoreSingleton(db *sql.DB) *SQLStore
+//
+// The //newman:eager directive on a singleton makes runApp build it before
+// calling NewmanApplication, so that the program fails at start-up rather
+// than on first use.
 //
 // # Closing
 //

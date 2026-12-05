@@ -117,6 +117,57 @@ func TestGenerateCompiles(t *testing.T) {
 			"func newmanBeginScope() *newmanScope {\n\treturn &newmanScope{}",
 			"spanScopedLazy newman.Lazy[*Span]",
 		}},
+		{"eager", "", []string{
+			// Before the parameters of NewmanApplication, dependencies first.
+			"\t// Singletons marked with //newman:eager.\n\tif _, err := m.configSingleton(); err != nil {\n\t\treturn err\n\t}\n\tif _, err := m.dbSingleton(); err != nil {",
+			"if _, err := m.aMetricsSingleton(); err != nil {\n\t\treturn err\n\t}\n\tp0, err := m.configSingleton()",
+			"// those marked with //newman:eager, which it builds first",
+		}},
+		{"bind", "", []string{
+			// The interface gets a module of its own, which takes the value of
+			// the constructor's module: the container and the replacements
+			// see it.
+			"newman.Bind[Store](m.container, newman.ScopeSingleton, m.sqlStoreSingletonAsStore)",
+			`newman.BindNamed[Store](m.container, "cache", newman.ScopeFactory, m.memStoreFactoryAsStore)`,
+			"newman.Bind[io.Closer](m.container, newman.ScopeSingleton, m.sqlStoreSingletonAsCloser)",
+			"func (m *newmanModules) sqlStoreSingletonAsStore() (Store, error) {",
+			"\treturn m.sqlStoreSingleton()\n}",
+			"func (r newmanReplacer) SQLStoreSingletonAsStore(v Store) {",
+			"func (r newmanReplacer) FixedFactoryAsClock(v func() (Clock, error)) {",
+			// A bound factory is called, not inlined.
+			"p2, err := m.fixedFactoryAsClock()",
+		}},
+		{"args", "", []string{
+			// The //newman:arg parameters are the parameters of the method.
+			"func (m *newmanModules) reportFactory(a0 UserID, a1 Region) (out *Report, err error) {",
+			"if out, err = NewReportFactory(p0, a0, p1, a1); err != nil {",
+			"return p0.reportFactory(a0, a1)",
+			"func (r newmanReplacer) ReportFactory(v func(UserID, Region) (*Report, error)) {",
+			// The container holds the provider.
+			"newman.Bind[newman.Provider2[UserID, Region, *Report]](m.container, newman.ScopeFactory, func() (newman.Provider2[UserID, Region, *Report], error) { return m.reportFactory, nil })",
+			"return NewHandlerSingleton(m.reportFactory, m.formalGreetingFactory), nil",
+			"return app(p0, m.reportFactory)",
+		}},
+		{"collections", "", []string{
+			// The default module, then the named ones by identifier, bound
+			// modules included; each through its method.
+			"func (m *newmanModules) allRoute() (out newman.All[Route], err error) {",
+			"return newman.All[Route]{p0, p1, p2, p3}, nil",
+			"p2, err := m.healthSingletonAsRoute()",
+			"func (m *newmanModules) allPlugin() (out newman.All[Plugin], err error) {\n\treturn nil, nil\n}",
+			"newman.Bind[newman.All[Route]](m.container, newman.ScopeFactory, m.allRoute)",
+			"return NewRouterFactory(p0, m.allRoute), nil",
+		}},
+		{"scopeextras", "", []string{
+			// Bound modules, collections and arguments of modules that need a
+			// scope are methods of *newmanScope too.
+			"func (s *newmanScope) txScopedAsStep() (Step, error) {",
+			"\treturn s.txScoped()\n}",
+			"func (s *newmanScope) auditFactoryAsStep() (Step, error) {",
+			"func (s *newmanScope) allStep() (out newman.All[Step], err error) {",
+			"func (s *newmanScope) reportFactory(a0 int) (out *Report, err error) {",
+			"return NewHandlerFactory(p0, s.reportFactory, p1), nil",
+		}},
 		{"named", "", []string{
 			`newman.BindNamed[*DB](m.container, "replica", newman.ScopeSingleton, m.replicaDBSingleton)`,
 			`newman.BindNamed[*DB](m.container, "analytics", newman.ScopeFactory, m.analyticsDBFactory)`,
@@ -153,11 +204,31 @@ func TestGenerateCompiles(t *testing.T) {
 			if tt.fixture == "noapp" && strings.Contains(src, "runApp") {
 				t.Error("runApp must not be generated without NewmanApplication")
 			}
+			if w := res.Warnings.Format(dir); tt.fixture == "noapp" && !strings.Contains(w, "//newman:eager on app.NewPoolSingleton has no effect: runApp builds eager singletons, and there is no NewmanApplication") {
+				t.Errorf("warnings miss //newman:eager without NewmanApplication:\n%s", w)
+			}
 			if !strings.HasPrefix(tt.fixture, "scope") && strings.Contains(src, "newmanScope") {
 				t.Error("newmanScope must not be generated without NewmanScope or scoped modules")
 			}
 			if tt.fixture == "scopes" && strings.Contains(src, "ScopeScoped") {
 				t.Error("the container must not hold scoped modules")
+			}
+			if tt.fixture == "args" && strings.Contains(src, "newman.Bind[*Report]") {
+				t.Error("the container cannot build a module with arguments")
+			}
+			if tt.fixture == "collections" && (strings.Contains(src, "AllRoute") || strings.Contains(src, "allRoute func")) {
+				t.Error("a collection is replaced through its modules")
+			}
+			if tt.fixture == "collections" {
+				w := res.Warnings.Format(dir)
+				for _, want := range []string{
+					"main.go:59:35: newman: warning: newman.All[main.Plugin] is empty: no module provides main.Plugin",
+					"warning: singleton main.NewSitemapSingleton depends on factory main.NewAdminRouteFactory through newman.All[main.Route]",
+				} {
+					if !strings.Contains(w, want) {
+						t.Errorf("warnings miss %q:\n%s", want, w)
+					}
+				}
 			}
 			typeCheck(t, dir, res)
 		})
@@ -174,7 +245,7 @@ func TestGenerateErrors(t *testing.T) {
 		{"missing", []string{"main.go:17:24: newman: no provider for main.Store"}},
 		{"duplicate", []string{"main.go:5:6: newman: multiple providers for *main.DB", "main.NewDatabaseFactory at main.go:7:6"}},
 		{"badsig", []string{"main.go:5:6: newman: constructor main.NewVariadicFactory must not be variadic"}},
-		{"unexported", []string{"dep/dep.go:7:6: newman: constructor dep.newVisibleSingleton is unexported"}},
+		{"unexported", []string{"dep/dep.go:9:6: newman: constructor dep.newVisibleSingleton is unexported"}},
 		{"twoapps", []string{"NewmanApplication is declared in 2 packages", "declared at two/two.go:3:6"}},
 		{"reserved", []string{"main.go:3:6: newman: newmanContainer is reserved"}},
 		{"noapp", []string{"newman: no NewmanApplication function found; declare one or pass -out"}},
@@ -211,6 +282,37 @@ func TestGenerateErrors(t *testing.T) {
 		}},
 		{"scopeother", []string{
 			"other/other.go:5:6: newman: NewmanScope must be declared in package github.com/gucodero/newman/internal/generator/testdata/scopeother, which receives the generated file",
+		}},
+		{"extrasig", []string{
+			"main.go:13:1: newman: //newman:eager is only allowed on singletons; main.NewAFactory is a factory",
+			"main.go:16:1: newman: //newman:eager takes no arguments",
+			"main.go:19:1: newman: //newman:bind Missing: undefined: Missing",
+			"main.go:22:1: newman: //newman:bind takes interface types; main.T is not an interface",
+			"main.go:25:1: newman: //newman:bind Putter: main.NewESingleton returns main.T, which does not implement main.Putter",
+			"missing method Put",
+			"main.go:28:1: newman: //newman:bind Getter: main.NewFSingleton is already bound to main.Getter",
+			"main.go:31:1: newman: //newman:arg is only allowed on factories; main.NewGSingleton is a singleton",
+			"main.go:34:1: newman: //newman:arg refers to parameter y",
+			"main.go:37:1: newman: main.NewIFactory has 4 //newman:arg parameters; at most 3 are allowed: group them in a struct",
+			"main.go:41:1: newman: parameter x is in //newman:arg and in //newman:inject",
+			"main.go:44:1: newman: //newman:arg and //newman:bind cannot be used together on main.NewKFactory",
+			"main.go:48:6: newman: constructor main.NewLFactory must not return newman.All[main.T]",
+			"main.go:50:1: newman: //newman:inject all=n: parameter all has type newman.All[main.T], which receives every module of the type",
+			"main.go:53:6: newman: constructor main.NewNFactory must not return newman.Provider1[int, main.T]",
+			"main.go:55:1: newman: //newman:eager is not allowed on NewmanApplication",
+			"main.go:56:1: newman: //newman:bind is not allowed on NewmanApplication",
+			"main.go:57:1: newman: //newman:arg is not allowed on NewmanApplication",
+			"main.go:60:1: newman: //newman:bind Getter: main.NewOSingleton already returns main.Getter",
+		}},
+		{"extragraph", []string{
+			"main.go:18:20: newman: parameter r of main.NewASingleton cannot receive *main.Report (main.NewReportFactory, factory): its constructor takes arguments (main.ID)",
+			"declare it as newman.Provider1[main.ID, *main.Report] and call it with them",
+			"main.go:22:20: newman: parameter r of main.NewBSingleton has type newman.Provider[*main.Report], but *main.Report (main.NewReportFactory, factory) takes arguments (main.ID)",
+			"main.go:26:20: newman: parameter r of main.NewCSingleton has type newman.Provider1[string, *main.Report]",
+			"main.go:30:20: newman: parameter c of main.NewDSingleton has type newman.Provider1[main.ID, *main.Clock], but *main.Clock (main.NewClockFactory, factory) takes no arguments",
+			"main.go:34:20: newman: newman.All[*main.Report] cannot hold *main.Report (main.NewReportFactory, factory): its constructor takes arguments (main.ID)",
+			"-> newman.All[main.Route] (every module of main.Route)",
+			"hint: main.NewSQLStoreSingleton provides *main.SQLStore, which implements main.Store; add //newman:bind Store above it",
 		}},
 		{"directives", []string{
 			"main.go:10:1: newman: unknown directive //newman:nmed; did you mean //newman:named?",
@@ -328,6 +430,53 @@ restored: begin e; commit e; end: <nil>
 `
 	if out := runWithGenerated(t, dir, res); out != want {
 		t.Errorf("output:\n%s\nwant:\n%s", out, want)
+	}
+}
+
+// TestExtrasRun runs the fixtures of //newman:eager, //newman:bind,
+// //newman:arg and newman.All with the generated file overlaid.
+func TestExtrasRun(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs programs")
+	}
+	for fixture, want := range map[string]string{
+		"eager": `run: new config; new db; new metrics; app; close db; err: <nil>
+db fails: err: newman: main.NewDBSingleton: unreachable
+`,
+		// The bound modules share the singleton, closed once; each can be
+		// replaced on its own, also for a provider.
+		"bind": `run: new sql; new mem; app: sql:a mem:b 1 same: true; close sql
+container: new sql; new mem; sql:x mem:y singleton factory
+replaced: new mem; fake:a 99 report 99 sql:z
+restored: new mem; sql:a; close sql
+`,
+		"args": `run: new db; app: db/ana@eu#1 db/bob@us#2 Dear Ana; error: newman: main.NewReportFactory: no user
+container: db/cy@ap#4 Dear Cy has report: false
+replaced: fake/dan@eu#0
+restored: db/eve@eu#5
+`,
+		"scopeextras": `steps: tx a, audit of tx a; report page 2 of tx a; same tx: true
+end: <nil>
+`,
+		"collections": `run: new home; new users; app: / /admin#1 /health /users /admin#2; plugins: 0 nil: true
+container: 4 routes, last /users
+replaced: / /fake /health /users /fake
+`,
+	} {
+		t.Run(fixture, func(t *testing.T) {
+			t.Parallel()
+			dir, err := filepath.Abs(filepath.Join("testdata", fixture))
+			if err != nil {
+				t.Fatal(err)
+			}
+			res, err := Run(Config{Dir: dir, Patterns: []string{"./..."}})
+			if err != nil {
+				t.Fatalf("Run: %v", err)
+			}
+			if out := runWithGenerated(t, dir, res); out != want {
+				t.Errorf("output:\n%s\nwant:\n%s", out, want)
+			}
+		})
 	}
 }
 

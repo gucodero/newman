@@ -129,6 +129,17 @@ func TestLoadScope(t *testing.T) {
 func TestLoadReportsScopeErrors(t *testing.T) {
 	for dir, wants := range map[string][]string{
 		"scopesig": {"directives are not allowed on NewmanScope", "NewmanScope must return nothing", "parameters a and b of NewmanScope", "parameter p of NewmanScope must not be"},
+		// One per check of //newman:eager, //newman:bind, //newman:arg and
+		// newman.All.
+		"extrasig": {
+			"//newman:eager is only allowed on singletons", "//newman:eager takes no arguments", "undefined: Missing",
+			"main.T is not an interface", "does not implement main.Putter", "missing method Put", "is already bound to main.Getter",
+			"//newman:arg is only allowed on factories", "refers to parameter y", "at most 3 are allowed",
+			"in //newman:arg and in //newman:inject", "cannot be used together", "must not return newman.All[main.T]",
+			"which receives every module of the type", "must not return newman.Provider1[int, main.T]",
+			"//newman:eager is not allowed on NewmanApplication", "//newman:bind is not allowed on NewmanApplication",
+			"//newman:arg is not allowed on NewmanApplication", "already returns main.Getter",
+		},
 	} {
 		_, diags, err := Load(Config{Dir: fixture(dir)})
 		if err != nil {
@@ -200,6 +211,9 @@ func TestCheckAccess(t *testing.T) {
 	for _, want := range []string{
 		"dep.newVisibleSingleton is unexported",
 		"dep.NewHiddenFactory returns *dep.hidden, which uses dep.hidden",
+		"//newman:bind on dep.NewStoreSingleton names dep.getter, which uses dep.getter",
+		"parameter k of dep.NewReportFactory, marked with //newman:arg, has type dep.key",
+		"parameter all of dep.NewRouterSingleton needs newman.All[dep.getter], which uses dep.getter",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
@@ -297,7 +311,12 @@ func TestParseDirectivesEdgeCases(t *testing.T) {
 		"//newman:inject x=1a":               `invalid identifier "1a"`,
 		"//newman:inject x=a x=b":            "parameter x appears twice",
 		"//newman:":                          "unknown directive //newman:;",
-		"//newman:provide x":                 "the directives are //newman:named and //newman:inject",
+		"//newman:provide x":                 "the directives are //newman:named, //newman:inject, //newman:eager, //newman:bind, //newman:arg",
+		"//newman:eager x":                   "takes no arguments",
+		"//newman:eager\n//newman:eager":     "duplicate //newman:eager",
+		"//newman:bind":                      "needs at least one interface type",
+		"//newman:arg":                       "needs at least one parameter",
+		"//newman:eagre":                     "did you mean //newman:eager?",
 	}
 	for src, want := range tests {
 		fset := token.NewFileSet()
@@ -367,4 +386,103 @@ func (Wrong) Close(string) error { return nil }
 			t.Errorf("closerOf(%s, false) = %d, want %d", name, got, want)
 		}
 	}
+}
+
+// TestLoadReadsExtras checks what //newman:eager, //newman:bind and
+// //newman:arg leave in the providers.
+func TestLoadReadsExtras(t *testing.T) {
+	var got []string
+	for _, name := range []string{"eager", "bind", "args"} {
+		prog, diags, err := Load(Config{Dir: fixture(name)})
+		if err != nil || diags.HasErrors() {
+			t.Fatalf("Load(%s): %v\n%s", name, err, diags)
+		}
+		for _, p := range prog.Providers {
+			line := p.Describe()
+			if p.Eager {
+				line += " eager"
+			}
+			if p.Bound != nil {
+				line += fmt.Sprintf(" bound to %s at line %d", p.Bound.TypeString(), p.Pos.Line)
+			}
+			if len(p.ArgTypes) > 0 {
+				line += fmt.Sprintf(" args %s deps %s", typeStrings(p.ArgTypes), typeStrings(p.DepTypes))
+			}
+			got = append(got, line)
+		}
+	}
+	want := []string{
+		"*main.Metrics (main.NewAMetricsSingleton, singleton) eager",
+		"*main.Cache (main.NewCacheSingleton, singleton)",
+		"*main.Config (main.NewConfigSingleton, singleton) eager",
+		"*main.DB (main.NewDBSingleton, singleton) eager",
+		"*main.DB (main.NewDBSingleton, singleton)",
+		"main.fixed (main.NewFixedFactory, factory)",
+		"main.Clock (main.NewFixedFactory, factory, //newman:bind) bound to main.fixed at line 49",
+		`main.MemStore named "cache" (main.NewMemStoreFactory, factory)`,
+		`main.Store named "cache" (main.NewMemStoreFactory, factory, //newman:bind) bound to main.MemStore at line 38`,
+		"*main.Report (main.NewReportSingleton, singleton)",
+		"*main.SQLStore (main.NewSQLStoreSingleton, singleton)",
+		"main.Store (main.NewSQLStoreSingleton, singleton, //newman:bind) bound to *main.SQLStore at line 28",
+		"io.Closer (main.NewSQLStoreSingleton, singleton, //newman:bind) bound to *main.SQLStore at line 29",
+		"*main.Service (main.NewServiceFactory, factory)",
+		"*main.Clock (main.NewClockFactory, factory)",
+		"*main.DB (main.NewDBSingleton, singleton)",
+		`main.Greeting named "formal" (main.NewFormalGreetingFactory, factory) args [string] deps [<nil>]`,
+		"*main.Handler (main.NewHandlerSingleton, singleton)",
+		"*main.Report (main.NewReportFactory, factory) args [main.UserID main.Region] deps [*main.DB <nil> *main.Clock <nil>]",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("providers:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// TestProvidedAndCollectedType checks how the parameters of providers with
+// arguments and of collections are read.
+func TestProvidedAndCollectedType(t *testing.T) {
+	var got []string
+	for _, name := range []string{"args", "collections"} {
+		prog, diags, err := Load(Config{Dir: fixture(name)})
+		if err != nil || diags.HasErrors() {
+			t.Fatalf("Load(%s): %v\n%s", name, err, diags)
+		}
+		for _, p := range prog.Providers {
+			if p.Name() != "main.NewHandlerSingleton" && p.Name() != "main.NewRouterFactory" {
+				continue
+			}
+			for i, v := range p.Params {
+				line := fmt.Sprintf("%s: needs %s deferred %t args %s", v.Name(), TypeString(p.DepTypes[i]), p.Deferred[i], typeStrings(p.DeferredArgs[i]))
+				if elem, ok := CollectedType(p.DepTypes[i]); ok {
+					line += " collects " + TypeString(elem)
+				}
+				got = append(got, line)
+			}
+		}
+	}
+	want := []string{
+		"report: needs *main.Report deferred true args [main.UserID main.Region]",
+		"greet: needs main.Greeting deferred true args [string]",
+		"routes: needs newman.All[main.Route] deferred false args [] collects main.Route",
+		"again: needs newman.All[main.Route] deferred true args [] collects main.Route",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("parameters:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if _, _, ok := ProvidedType(types.Typ[types.Int]); ok {
+		t.Error("int is not a provider")
+	}
+	if _, ok := CollectedType(types.NewSlice(types.Typ[types.Int])); ok {
+		t.Error("[]int is not newman.All")
+	}
+}
+
+func typeStrings(ts []types.Type) string {
+	parts := make([]string, len(ts))
+	for i, t := range ts {
+		parts[i] = "<nil>"
+		if t != nil {
+			parts[i] = TypeString(t)
+		}
+	}
+	return "[" + strings.Join(parts, " ") + "]"
 }

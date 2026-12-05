@@ -2,13 +2,16 @@
 // packages with golang.org/x/tools/go/packages and discovers constructors
 // (New<Name>Factory / New<Name>Singleton / New<Name>Scoped), the
 // NewmanApplication entry point and the NewmanScope declaration, validating
-// their signatures.
+// their signatures and their directives (//newman:named, //newman:inject,
+// //newman:eager, //newman:bind and //newman:arg).
 package analysis
 
 import (
+	"errors"
 	"fmt"
 	"go/token"
 	"go/types"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -43,31 +46,59 @@ const (
 	RuntimePath = "github.com/gucodero/newman"
 )
 
-// ProvidedType reports whether t is newman.Provider[T] and returns T.
-func ProvidedType(t types.Type) (types.Type, bool) {
+// providerArity maps the providers of the runtime package to the number of
+// arguments they take.
+var providerArity = map[string]int{"Provider": 0, "Provider1": 1, "Provider2": 2, "Provider3": 3}
+
+// ProvidedType reports whether t is a provider of the runtime package
+// (newman.Provider[T], or newman.Provider1[A, T] and the like for a module
+// with arguments) and returns T and the types of the arguments.
+func ProvidedType(t types.Type) (types.Type, []types.Type, bool) {
+	n, ok := types.Unalias(t).(*types.Named)
+	if !ok {
+		return nil, nil, false
+	}
+	obj := n.Obj()
+	if obj.Pkg() == nil || obj.Pkg().Path() != RuntimePath {
+		return nil, nil, false
+	}
+	arity, ok := providerArity[obj.Name()]
+	if !ok || n.TypeArgs().Len() != arity+1 {
+		return nil, nil, false
+	}
+	var args []types.Type
+	for i := 0; i < arity; i++ {
+		args = append(args, n.TypeArgs().At(i))
+	}
+	return n.TypeArgs().At(arity), args, true
+}
+
+// CollectedType reports whether t is newman.All[T] and returns T.
+func CollectedType(t types.Type) (types.Type, bool) {
 	n, ok := types.Unalias(t).(*types.Named)
 	if !ok || n.TypeArgs().Len() != 1 {
 		return nil, false
 	}
 	obj := n.Obj()
-	if obj.Pkg() == nil || obj.Pkg().Path() != RuntimePath || obj.Name() != "Provider" {
+	if obj.Pkg() == nil || obj.Pkg().Path() != RuntimePath || obj.Name() != "All" {
 		return nil, false
 	}
 	return n.TypeArgs().At(0), true
 }
 
-// depTypes returns the module type each parameter needs, and which
-// parameters are newman.Provider[T], which need T.
-func depTypes(params []*types.Var) (needs []types.Type, deferred []bool) {
+// depTypes returns the module type each parameter needs, which parameters
+// are providers, which need T, and the argument types of each provider.
+func depTypes(params []*types.Var) (needs []types.Type, deferred []bool, args [][]types.Type) {
 	for _, v := range params {
-		t, ok := ProvidedType(v.Type())
+		t, a, ok := ProvidedType(v.Type())
 		if !ok {
 			t = v.Type()
 		}
 		needs = append(needs, t)
 		deferred = append(deferred, ok)
+		args = append(args, a)
 	}
-	return needs, deferred
+	return needs, deferred, args
 }
 
 // GeneratedIdents are the package-level identifiers declared by the generated
@@ -91,9 +122,20 @@ type Provider struct {
 	// which is T for a parameter of type newman.Provider[T].
 	DepTypes []types.Type
 	// Deferred has one entry per parameter: true when it is a
-	// newman.Provider[T], which receives a function that resolves the module
-	// instead of the module's value.
+	// newman.Provider[T] (or Provider1 and the like), which receives a
+	// function that resolves the module instead of the module's value.
 	Deferred []bool
+	// DeferredArgs has one entry per parameter: for a provider of a module
+	// with arguments, such as newman.Provider1[A, T], the types of the
+	// arguments; nil otherwise.
+	DeferredArgs [][]types.Type
+	// Args has one entry per parameter, or is nil: true for the parameters
+	// marked with //newman:arg, which are not dependencies but arguments of
+	// the providers of this factory. Their DepTypes entry is nil.
+	Args []bool
+	// ArgTypes are the types of the Args parameters, in order: a module with
+	// arguments is only received through a provider that takes them.
+	ArgTypes []types.Type
 	// Named is the identifier given with //newman:named, or "" for the
 	// default module of Type.
 	Named string
@@ -109,6 +151,19 @@ type Provider struct {
 	// Input is the parameter of NewmanScope that provides this module, or nil
 	// for a constructor. Func is then NewmanScope, and Params is empty.
 	Input *types.Var
+	// Eager is set by //newman:eager on a singleton: runApp builds it before
+	// calling NewmanApplication.
+	Eager bool
+	// Elem is set on the module that collects every module of type Elem, a
+	// newman.All[Elem], which the dependency graph adds when a parameter
+	// needs it. Func and Package are then nil, and Scope is ScopeFactory.
+	Elem types.Type
+	// Bound is set on a module that //newman:bind adds: the module of the
+	// constructor, whose value this one provides as an interface. Type is
+	// then the interface; Func, Scope and Named are those of Bound, and Bound
+	// is the only dependency (DepTypes, Deferred and Inject have one entry;
+	// Params is empty). Pos is that of the directive.
+	Bound *Provider
 	Pos   token.Position
 }
 
@@ -173,6 +228,9 @@ func closerOf(t types.Type, result bool) Closer {
 // "repository.NewUserRepositorySingleton", or "main.NewmanScope" for a
 // scope input.
 func (p *Provider) Name() string {
+	if p.Elem != nil {
+		return "newman.All"
+	}
 	return p.Func.Pkg().Name() + "." + p.Func.Name()
 }
 
@@ -196,6 +254,12 @@ func (p *Provider) Describe() string {
 	if p.Input != nil {
 		return fmt.Sprintf("%s (parameter %s of %s)", p.KeyString(), p.Input.Name(), p.Name())
 	}
+	if p.Bound != nil {
+		return fmt.Sprintf("%s (%s, %s, //newman:bind)", p.KeyString(), p.Name(), p.Scope)
+	}
+	if p.Elem != nil {
+		return fmt.Sprintf("%s (every module of %s)", p.KeyString(), TypeString(p.Elem))
+	}
 	return fmt.Sprintf("%s (%s, %s)", p.KeyString(), p.Name(), p.Scope)
 }
 
@@ -204,9 +268,10 @@ type Application struct {
 	Func    *types.Func
 	Package *packages.Package
 	Params  []*types.Var
-	// DepTypes and Deferred are as in Provider.
-	DepTypes []types.Type
-	Deferred []bool
+	// DepTypes, Deferred and DeferredArgs are as in Provider.
+	DepTypes     []types.Type
+	Deferred     []bool
+	DeferredArgs [][]types.Type
 	// Inject has one entry per parameter, as in Provider.Inject.
 	Inject       []string
 	ReturnsError bool
@@ -309,9 +374,7 @@ func Load(cfg Config) (*Program, diag.List, error) {
 				continue
 			}
 			if s, ok := ClassifyName(name); ok {
-				if p := scanProvider(pkg, fn, s, ds, &diags); p != nil {
-					prog.Providers = append(prog.Providers, p)
-				}
+				prog.Providers = append(prog.Providers, scanProvider(pkg, fn, s, ds, &diags)...)
 				continue
 			}
 			if ds != nil {
@@ -344,6 +407,11 @@ func Load(cfg Config) (*Program, diag.List, error) {
 
 	switch len(apps) {
 	case 0:
+		for _, p := range prog.Providers {
+			if p.Eager {
+				diags.Warnf(p.Pos, "//newman:eager on %s has no effect: runApp builds eager singletons, and there is no %s", p.Name(), ApplicationName)
+			}
+		}
 	case 1:
 		prog.Application = apps[0]
 	default:
@@ -468,7 +536,9 @@ func ClassifyName(name string) (newman.Scope, bool) {
 	return scope, true
 }
 
-func scanProvider(pkg *packages.Package, fn *types.Func, scope newman.Scope, ds *funcDirectives, diags *diag.List) *Provider {
+// scanProvider returns the module of a constructor followed by those that
+// its //newman:bind directives add, or nothing if it is invalid.
+func scanProvider(pkg *packages.Package, fn *types.Func, scope newman.Scope, ds *funcDirectives, diags *diag.List) []*Provider {
 	pos := pkg.Fset.Position(fn.Pos())
 	qname := pkg.Name + "." + fn.Name()
 	sig := fn.Type().(*types.Signature)
@@ -485,9 +555,13 @@ func scanProvider(pkg *packages.Package, fn *types.Func, scope newman.Scope, ds 
 		diags.Errorf(pos, "constructor %s must return T or (T, error); it returns %s", qname, tupleString(res))
 		ok = false
 	}
-	if t, isProvider := ProvidedType(p.Type); isProvider {
+	if t, _, isProvider := ProvidedType(p.Type); isProvider {
 		d := diags.Errorf(pos, "constructor %s must not return %s: newman creates providers", qname, TypeString(p.Type))
 		d.Details = append(d.Details, fmt.Sprintf("return %s, and declare a parameter of type %s where it is needed", TypeString(t), TypeString(p.Type)))
+		ok = false
+	}
+	if _, isAll := CollectedType(p.Type); isAll {
+		diags.Errorf(pos, "constructor %s must not return %s: newman collects the modules of a type", qname, TypeString(p.Type))
 		ok = false
 	}
 	if !ok {
@@ -496,17 +570,152 @@ func scanProvider(pkg *packages.Package, fn *types.Func, scope newman.Scope, ds 
 	for i := 0; i < sig.Params().Len(); i++ {
 		p.Params = append(p.Params, sig.Params().At(i))
 	}
-	p.DepTypes, p.Deferred = depTypes(p.Params)
+	p.DepTypes, p.Deferred, p.DeferredArgs = depTypes(p.Params)
 	if scope != newman.ScopeFactory {
 		p.Closer = closerOf(p.Type, scope == newman.ScopeScoped)
 	}
 	if ds != nil {
 		p.Named = ds.named
+		p.Eager = ds.eager
+		if ds.eager && scope != newman.ScopeSingleton {
+			diags.Errorf(ds.eagerPos, "//newman:eager is only allowed on singletons; %s is a %s, which has no single value to build at start-up", qname, scope)
+			return nil
+		}
 	}
 	if p.Inject, ok = resolveInject(ds, p.Params, "constructor "+qname, diags); !ok {
 		return nil
 	}
-	return p
+	if !checkCollectionInject(p.Params, p.DepTypes, p.Inject, ds, diags) {
+		return nil
+	}
+	if ds != nil && len(ds.args) > 0 && !resolveArgs(p, ds, diags) {
+		return nil
+	}
+	out := []*Provider{p}
+	if ds != nil {
+		for _, b := range ds.binds {
+			t, ok := evalBind(pkg, p, b, out[1:], diags)
+			if !ok {
+				return nil
+			}
+			out = append(out, &Provider{Func: fn, Package: pkg, Scope: scope, Type: t, Named: p.Named,
+				DepTypes: []types.Type{p.Type}, Deferred: []bool{false}, Inject: []string{p.Named}, Bound: p, Pos: b.pos})
+		}
+	}
+	return out
+}
+
+// checkCollectionInject reports //newman:inject on parameters that collect
+// every module of a type: there is no single module to choose.
+func checkCollectionInject(params []*types.Var, needs []types.Type, inject []string, ds *funcDirectives, diags *diag.List) bool {
+	ok := true
+	for i, v := range params {
+		if _, isAll := CollectedType(needs[i]); isAll && inject[i] != "" {
+			diags.Errorf(ds.injectPos[v.Name()], "//newman:inject %s=%s: parameter %s has type %s, which receives every module of the type, named or not",
+				v.Name(), inject[i], v.Name(), TypeString(v.Type()))
+			ok = false
+		}
+	}
+	return ok
+}
+
+// maxArgs is the most //newman:arg parameters of a factory: the largest
+// newman.ProviderN.
+const maxArgs = 3
+
+// resolveArgs marks the parameters of p named by //newman:arg as arguments.
+func resolveArgs(p *Provider, ds *funcDirectives, diags *diag.List) bool {
+	pos := ds.args[0].pos
+	switch {
+	case p.Scope != newman.ScopeFactory:
+		diags.Errorf(pos, "//newman:arg is only allowed on factories; %s is a %s, whose value is built once and cannot take arguments per call", p.Name(), p.Scope)
+		return false
+	case len(ds.binds) > 0:
+		diags.Errorf(pos, "//newman:arg and //newman:bind cannot be used together on %s; bind the interface in the constructor's result instead", p.Name())
+		return false
+	case len(ds.args) > maxArgs:
+		diags.Errorf(pos, "%s has %d //newman:arg parameters; at most %d are allowed: group them in a struct", p.Name(), len(ds.args), maxArgs)
+		return false
+	}
+	p.Args = make([]bool, len(p.Params))
+	ok := true
+	for _, a := range ds.args {
+		i := slices.IndexFunc(p.Params, func(v *types.Var) bool { return v.Name() == a.name && a.name != "_" })
+		switch {
+		case i < 0:
+			diags.Errorf(a.pos, "//newman:arg refers to parameter %s; constructor %s has no parameter with that name", a.name, p.Name())
+			ok = false
+		case p.Args[i]:
+			diags.Errorf(a.pos, "parameter %s appears twice in //newman:arg", a.name)
+			ok = false
+		case p.Inject[i] != "":
+			diags.Errorf(a.pos, "parameter %s is in //newman:arg and in //newman:inject; an argument is not resolved", a.name)
+			ok = false
+		default:
+			p.Args[i] = true
+		}
+	}
+	if !ok {
+		return false
+	}
+	for i, v := range p.Params {
+		if p.Args[i] {
+			p.ArgTypes = append(p.ArgTypes, v.Type())
+			p.DepTypes[i], p.Deferred[i], p.DeferredArgs[i] = nil, false, nil
+		}
+	}
+	return true
+}
+
+// evalBind evaluates a type of //newman:bind on constructor p, in the scope
+// of the file of the directive, and checks that the module's type implements
+// it. bound are the modules already added by p's directives.
+func evalBind(pkg *packages.Package, p *Provider, b bindExpr, bound []*Provider, diags *diag.List) (types.Type, bool) {
+	tv, err := types.Eval(pkg.Fset, pkg.Types, b.at, b.expr)
+	switch {
+	case err != nil:
+		msg := err.Error()
+		var terr types.Error
+		if errors.As(err, &terr) {
+			msg = terr.Msg
+		}
+		diags.Errorf(b.pos, "//newman:bind %s: %s", b.expr, msg)
+		return nil, false
+	case !tv.IsType():
+		diags.Errorf(b.pos, "//newman:bind %s: %s is not a type", b.expr, b.expr)
+		return nil, false
+	}
+	t := tv.Type
+	if n, ok := types.Unalias(t).(*types.Named); ok && n.TypeParams().Len() > 0 && n.TypeArgs().Len() == 0 {
+		diags.Errorf(b.pos, "//newman:bind %s: generic type without instantiation; write its type arguments, with no spaces", b.expr)
+		return nil, false
+	}
+	if !types.IsInterface(t) {
+		diags.Errorf(b.pos, "//newman:bind takes interface types; %s is not an interface", TypeString(t))
+		return nil, false
+	}
+	if types.Identical(t, p.Type) {
+		diags.Errorf(b.pos, "//newman:bind %s: %s already returns %s", b.expr, p.Name(), TypeString(t))
+		return nil, false
+	}
+	if !types.AssignableTo(p.Type, t) {
+		d := diags.Errorf(b.pos, "//newman:bind %s: %s returns %s, which does not implement %s", b.expr, p.Name(), p.TypeString(), TypeString(t))
+		if m, wrong := types.MissingMethod(p.Type, t.Underlying().(*types.Interface), true); m != nil {
+			if wrong {
+				d.Details = append(d.Details, fmt.Sprintf("method %s has the wrong signature or a pointer receiver", m.Name()))
+			} else {
+				d.Details = append(d.Details, fmt.Sprintf("missing method %s", m.Name()))
+			}
+		}
+		return nil, false
+	}
+	for _, q := range bound {
+		if types.Identical(q.Type, t) {
+			diags.Errorf(b.pos, "//newman:bind %s: %s is already bound to %s", b.expr, p.Name(), TypeString(t))
+			return nil, false
+		}
+	}
+	return t, true
 }
 
 func scanApplication(pkg *packages.Package, fn *types.Func, ds *funcDirectives, diags *diag.List) *Application {
@@ -515,6 +724,18 @@ func scanApplication(pkg *packages.Package, fn *types.Func, ds *funcDirectives, 
 	ok := checkCommon(sig, pos, ApplicationName, diags)
 	if ds != nil && ds.named != "" {
 		diags.Errorf(ds.namedPos, "//newman:named is not allowed on %s: it is not a module; use //newman:inject to choose the modules it receives", ApplicationName)
+		ok = false
+	}
+	if ds != nil && ds.eager {
+		diags.Errorf(ds.eagerPos, "//newman:eager is not allowed on %s: put it on the singletons to build at start-up", ApplicationName)
+		ok = false
+	}
+	if ds != nil && len(ds.binds) > 0 {
+		diags.Errorf(ds.binds[0].pos, "//newman:bind is not allowed on %s: it is not a module", ApplicationName)
+		ok = false
+	}
+	if ds != nil && len(ds.args) > 0 {
+		diags.Errorf(ds.args[0].pos, "//newman:arg is not allowed on %s: runApp resolves all its parameters", ApplicationName)
 		ok = false
 	}
 
@@ -534,8 +755,11 @@ func scanApplication(pkg *packages.Package, fn *types.Func, ds *funcDirectives, 
 	for i := 0; i < sig.Params().Len(); i++ {
 		app.Params = append(app.Params, sig.Params().At(i))
 	}
-	app.DepTypes, app.Deferred = depTypes(app.Params)
+	app.DepTypes, app.Deferred, app.DeferredArgs = depTypes(app.Params)
 	if app.Inject, ok = resolveInject(ds, app.Params, ApplicationName, diags); !ok {
+		return nil
+	}
+	if !checkCollectionInject(app.Params, app.DepTypes, app.Inject, ds, diags) {
 		return nil
 	}
 	return app
@@ -559,7 +783,8 @@ func scanScope(pkg *packages.Package, fn *types.Func, ds *funcDirectives, diags 
 	for i := 0; i < sig.Params().Len(); i++ {
 		v := sig.Params().At(i)
 		vpos := pkg.Fset.Position(v.Pos())
-		if _, isProvider := ProvidedType(v.Type()); isProvider {
+		_, isAll := CollectedType(v.Type())
+		if _, _, isProvider := ProvidedType(v.Type()); isProvider || isAll {
 			diags.Errorf(vpos, "parameter %s of %s must not be %s: it is a value that the scope receives", v.Name(), ScopeName, TypeString(v.Type()))
 			ok = false
 			continue

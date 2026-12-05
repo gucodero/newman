@@ -25,3 +25,16 @@ type Pool struct{}
 func NewPoolSingleton(tx newman.Provider[*Tx]) *Pool { return &Pool{} }
 
 func NewmanApplication(c *Cache, id RequestID) {}
+
+// Through a collection with a scoped module, bound to the interface.
+type Step interface{ Run() }
+
+func (*Tx) Run() {}
+
+//newman:named tx
+//newman:bind Step
+func NewTxStepScoped() *Tx { return &Tx{} }
+
+type Pipeline struct{}
+
+func NewPipelineSingleton(steps newman.All[Step]) *Pipeline { return &Pipeline{} }

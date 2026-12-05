@@ -9,6 +9,11 @@
 // It also checks the scopes: a module that needs a scope (a scoped module, a
 // value of NewmanScope or a factory that depends on one of them) cannot be a
 // dependency of a singleton or of NewmanApplication, which outlive scopes.
+//
+// A parameter of type newman.All[T] adds a module that depends on every
+// module of T; a module added by //newman:bind depends on the module of its
+// constructor; and a module with //newman:arg parameters can only be received
+// through a provider with the same argument types.
 package depgraph
 
 import (
@@ -17,6 +22,8 @@ import (
 	"go/token"
 	"go/types"
 	"io"
+	"slices"
+	"sort"
 	"strings"
 
 	"github.com/dominikbraun/graph"
@@ -52,6 +59,9 @@ type builder struct {
 	prog      *analysis.Program
 	providers []*analysis.Provider // canonical providers; vertex i is providers[i]
 	appID     int
+	// collected maps each newman.All[T] module, added to providers when a
+	// parameter needs it, to the modules of T.
+	collected map[*analysis.Provider][]*analysis.Provider
 	dag       graph.Graph[int, int]
 	diags     diag.List
 	cycles    map[string]bool
@@ -63,12 +73,14 @@ type builder struct {
 // diagnostic was produced.
 func Build(prog *analysis.Program) (*Graph, diag.List) {
 	b := &builder{
-		prog:   prog,
-		dag:    graph.New(graph.IntHash, graph.Directed(), graph.PreventCycles()),
-		cycles: make(map[string]bool),
+		prog:      prog,
+		dag:       graph.New(graph.IntHash, graph.Directed(), graph.PreventCycles()),
+		cycles:    make(map[string]bool),
+		collected: make(map[*analysis.Provider][]*analysis.Provider),
 	}
 	b.dedupe()
-	b.appID = len(b.providers)
+	// Not an index of providers, which grows with the newman.All modules.
+	b.appID = -1
 
 	for i, p := range b.providers {
 		_ = b.dag.AddVertex(i, vertexAttrs(p)...)
@@ -87,10 +99,17 @@ func Build(prog *analysis.Program) (*Graph, diag.List) {
 		dag:         b.dag,
 	}
 	for i, p := range b.providers {
-		g.Deps[p] = b.link(i, p.Params, p.DepTypes, p.Deferred, p.Inject, p.Name())
+		if p.Bound != nil {
+			g.Deps[p] = b.linkBound(i, p)
+			continue
+		}
+		g.Deps[p] = b.link(i, consumer{p.Name(), p.Params, p.DepTypes, p.Deferred, p.DeferredArgs, p.Inject, p.Args})
 	}
 	if app := prog.Application; app != nil {
-		g.AppDeps = b.link(b.appID, app.Params, app.DepTypes, app.Deferred, app.Inject, analysis.ApplicationName)
+		g.AppDeps = b.link(b.appID, consumer{analysis.ApplicationName, app.Params, app.DepTypes, app.Deferred, app.DeferredArgs, app.Inject, nil})
+	}
+	for p, elems := range b.collected {
+		g.Deps[p] = elems
 	}
 	if b.diags.HasErrors() {
 		return nil, b.diags
@@ -158,7 +177,7 @@ func (b *builder) checkScopes(g *Graph) {
 		}
 	}
 	for _, p := range g.Order {
-		if p.Scope == newman.ScopeSingleton {
+		if p.Scope == newman.ScopeSingleton && p.Bound == nil {
 			check("singleton "+p.Name(), p.Name(), p.Params, g.Deps[p],
 				"make it scoped too (New<Name>Scoped), or pass the value as an argument to the method that needs it")
 		}
@@ -226,29 +245,51 @@ func (b *builder) namedOf(t types.Type) []*analysis.Provider {
 	return out
 }
 
+// consumer describes the parameters of a constructor or of NewmanApplication,
+// as in analysis.Provider.
+type consumer struct {
+	name         string
+	params       []*types.Var
+	needs        []types.Type
+	deferred     []bool
+	deferredArgs [][]types.Type
+	names        []string
+	args         []bool // nil, or the //newman:arg parameters, which are skipped
+}
+
 // link adds one edge per parameter of the consumer vertex and returns the
-// providers of those parameters. needs holds the module type each parameter
-// needs (T for a newman.Provider[T]), deferred which parameters are providers
-// and names the identifier each parameter asks for, "" for the default module.
+// providers of those parameters, nil for a //newman:arg parameter. needs holds
+// the module type each parameter needs (T for a newman.Provider[T]), deferred
+// which parameters are providers and names the identifier each parameter asks
+// for, "" for the default module.
 //
 // Provider parameters are edges too: calling a provider from the constructor
 // that receives it would build the cycle anyway.
-func (b *builder) link(from int, params []*types.Var, needs []types.Type, deferred []bool, names []string, consumer string) []*analysis.Provider {
-	deps := make([]*analysis.Provider, 0, len(params))
-	for i, v := range params {
-		name := ""
-		if i < len(names) {
-			name = names[i]
-		}
-		to := b.lookup(needs[i], name)
-		if to < 0 {
-			b.reportMissing(v, needs[i], deferred[i], name, consumer)
+func (b *builder) link(from int, c consumer) []*analysis.Provider {
+	deps := make([]*analysis.Provider, 0, len(c.params))
+	for i, v := range c.params {
+		if c.args != nil && c.args[i] {
 			deps = append(deps, nil)
 			continue
 		}
-		deps = append(deps, b.providers[to])
+		name := ""
+		if i < len(c.names) {
+			name = c.names[i]
+		}
+		to := b.lookup(c.needs[i], name)
+		if elem, isAll := analysis.CollectedType(c.needs[i]); isAll && to < 0 {
+			to = b.collection(c.needs[i], elem, v)
+		}
+		if to < 0 {
+			b.reportMissing(v, c.needs[i], c.deferred[i], name, c.name)
+			deps = append(deps, nil)
+			continue
+		}
+		dep := b.providers[to]
+		deps = append(deps, dep)
+		b.checkArgs(v, c.deferred[i], c.deferredArgs[i], dep, c.name)
 		var attrs []func(*graph.EdgeProperties)
-		if deferred[i] {
+		if c.deferred[i] {
 			attrs = append(attrs, graph.EdgeAttribute("style", "dashed"), graph.EdgeAttribute("label", "Provider"))
 		}
 		err := b.dag.AddEdge(from, to, attrs...)
@@ -263,15 +304,122 @@ func (b *builder) link(from int, params []*types.Var, needs []types.Type, deferr
 	return deps
 }
 
+// collection adds the module of type all, a newman.All[elem], that collects
+// every module of elem, and returns its vertex. v is the first parameter that
+// needs it: an empty collection is reported there, as a warning.
+func (b *builder) collection(all, elem types.Type, v *types.Var) int {
+	id := len(b.providers)
+	p := &analysis.Provider{Scope: newman.ScopeFactory, Type: all, Elem: elem, Pos: b.posOf(v)}
+	var elems []*analysis.Provider
+	for _, q := range b.providers {
+		if q.Elem == nil && types.Identical(q.Type, elem) {
+			elems = append(elems, q)
+		}
+	}
+	// The default module first, then the named ones by identifier.
+	sort.SliceStable(elems, func(i, j int) bool {
+		if (elems[i].Named == "") != (elems[j].Named == "") {
+			return elems[i].Named == ""
+		}
+		return elems[i].Named < elems[j].Named
+	})
+	p.Deferred = make([]bool, len(elems))
+	b.providers = append(b.providers, p)
+	b.collected[p] = elems
+	_ = b.dag.AddVertex(id, vertexAttrs(p)...)
+	if len(elems) == 0 {
+		d := b.diags.Warnf(p.Pos, "%s is empty: no module provides %s", p.TypeString(), analysis.TypeString(elem))
+		for _, q := range b.providers {
+			if isPointerTo(elem, q.Type) || isPointerTo(q.Type, elem) {
+				d.Details = append(d.Details, fmt.Sprintf("hint: %s provides %s; did you mean that type?", q.Name(), q.TypeString()))
+			}
+		}
+	}
+	for _, q := range elems {
+		if len(q.ArgTypes) > 0 {
+			d := b.diags.Errorf(p.Pos, "%s cannot hold %s: its constructor takes arguments (%s)", p.TypeString(), q.Describe(), typeList(q.ArgTypes))
+			d.Details = append(d.Details, "remove //newman:arg, or give the module another type")
+			continue
+		}
+		to := slices.Index(b.providers, q)
+		err := b.dag.AddEdge(id, to)
+		if errors.Is(err, graph.ErrEdgeCreatesCycle) {
+			b.reportCycle(id, to)
+		}
+	}
+	return id
+}
+
+// checkArgs reports a parameter v that receives dep the wrong way: a module
+// with arguments (//newman:arg) is only received through a provider that
+// takes the same argument types, and a provider with arguments only gives a
+// module that takes them.
+func (b *builder) checkArgs(v *types.Var, deferred bool, args []types.Type, dep *analysis.Provider, consumer string) {
+	if sameTypes(args, dep.ArgTypes) {
+		return
+	}
+	pos, name := b.posOf(v), b.paramName(v)
+	want := providerType(dep)
+	switch {
+	case len(dep.ArgTypes) > 0 && !deferred:
+		d := b.diags.Errorf(pos, "parameter %s of %s cannot receive %s: its constructor takes arguments (%s)", name, consumer, dep.Describe(), typeList(dep.ArgTypes))
+		d.Details = append(d.Details, fmt.Sprintf("declare it as %s and call it with them", want))
+	case len(dep.ArgTypes) > 0:
+		d := b.diags.Errorf(pos, "parameter %s of %s has type %s, but %s takes arguments (%s)", name, consumer, analysis.TypeString(v.Type()), dep.Describe(), typeList(dep.ArgTypes))
+		d.Details = append(d.Details, fmt.Sprintf("declare it as %s", want))
+	default:
+		d := b.diags.Errorf(pos, "parameter %s of %s has type %s, but %s takes no arguments", name, consumer, analysis.TypeString(v.Type()), dep.Describe())
+		d.Details = append(d.Details, fmt.Sprintf("declare it as %s, or mark parameters of its constructor with //newman:arg", want))
+	}
+}
+
+// providerType spells the provider through which a module is received:
+// newman.Provider[T], or newman.Provider1[A, T] and the like when its
+// constructor takes arguments.
+func providerType(p *analysis.Provider) string {
+	if len(p.ArgTypes) == 0 {
+		return "newman.Provider[" + p.TypeString() + "]"
+	}
+	return fmt.Sprintf("newman.Provider%d[%s, %s]", len(p.ArgTypes), typeList(p.ArgTypes), p.TypeString())
+}
+
+func typeList(ts []types.Type) string {
+	parts := make([]string, len(ts))
+	for i, t := range ts {
+		parts[i] = analysis.TypeString(t)
+	}
+	return strings.Join(parts, ", ")
+}
+
+func sameTypes(a, b []types.Type) bool {
+	return slices.EqualFunc(a, b, types.Identical)
+}
+
+// linkBound adds the edge from a module added by //newman:bind to the module
+// of its constructor, and returns the latter as its only dependency.
+func (b *builder) linkBound(from int, p *analysis.Provider) []*analysis.Provider {
+	to := -1
+	for i, q := range b.providers {
+		if q == p.Bound {
+			to = i
+		}
+	}
+	if to < 0 {
+		return []*analysis.Provider{nil} // the constructor is a reported duplicate
+	}
+	err := b.dag.AddEdge(from, to, graph.EdgeAttribute("style", "dotted"), graph.EdgeAttribute("label", "bind"))
+	if errors.Is(err, graph.ErrEdgeCreatesCycle) {
+		b.reportCycle(from, to)
+	}
+	return []*analysis.Provider{p.Bound}
+}
+
 // reportMissing reports that parameter v needs a module of type t that does
 // not exist. deferred is true when v is a newman.Provider[t].
 func (b *builder) reportMissing(v *types.Var, t types.Type, deferred bool, ident, consumer string) {
 	pos := b.posOf(v)
 	want := analysis.TypeString(t)
-	name := v.Name()
-	if name == "" || name == "_" {
-		name = "#" + fmt.Sprint(b.paramIndex(v))
-	}
+	name := b.paramName(v)
 	if deferred {
 		name += " (" + analysis.TypeString(v.Type()) + ")"
 	}
@@ -305,9 +453,9 @@ func (b *builder) reportMissing(v *types.Var, t types.Type, deferred bool, ident
 		switch {
 		case isPointerTo(t, p.Type) || isPointerTo(p.Type, t):
 			d.Details = append(d.Details, fmt.Sprintf("hint: %s provides %s; did you mean that type?", p.Name(), p.TypeString()))
-		case types.IsInterface(t) && types.AssignableTo(p.Type, t):
-			d.Details = append(d.Details, fmt.Sprintf("hint: %s provides %s, which implements %s; make it return %s to bind it",
-				p.Name(), p.TypeString(), want, want))
+		case types.IsInterface(t) && p.Bound == nil && types.AssignableTo(p.Type, t):
+			d.Details = append(d.Details, fmt.Sprintf("hint: %s provides %s, which implements %s; add //newman:bind %s above it",
+				p.Name(), p.TypeString(), want, types.TypeString(t, relativeTo(p.Func.Pkg()))))
 		}
 	}
 	d.Details = append(d.Details, fmt.Sprintf("declare a constructor New<Name>Factory or New<Name>Singleton that returns %s", want))
@@ -364,11 +512,25 @@ func canonicalCycle(cycle []int) string {
 // newman.Provider of the factory is the fix, so it is not warned about.
 func (b *builder) warnCaptive(g *Graph) {
 	for _, p := range b.providers {
-		if p.Scope != newman.ScopeSingleton {
+		if p.Scope != newman.ScopeSingleton || p.Bound != nil {
 			continue
 		}
 		for i, dep := range g.Deps[p] {
-			if dep.Scope == newman.ScopeFactory && !p.Deferred[i] && !g.InScope[dep] {
+			if dep == nil || p.Deferred[i] || g.InScope[dep] {
+				continue
+			}
+			if dep.Elem != nil {
+				// A collection holds what its modules give.
+				for _, e := range g.Deps[dep] {
+					if e.Scope == newman.ScopeFactory {
+						d := b.diags.Warnf(p.Pos, "singleton %s depends on factory %s through %s; it will keep a single %s for its whole life",
+							p.Name(), e.Name(), dep.TypeString(), e.KeyString())
+						d.Details = append(d.Details, fmt.Sprintf("to collect new ones when needed, declare the parameter as newman.Provider[%s]", dep.TypeString()))
+					}
+				}
+				continue
+			}
+			if dep.Scope == newman.ScopeFactory {
 				d := b.diags.Warnf(p.Pos, "singleton %s depends on factory %s; it will keep a single %s for its whole life",
 					p.Name(), dep.Name(), dep.KeyString())
 				d.Details = append(d.Details, fmt.Sprintf("to get a new one when needed, declare the parameter as newman.Provider[%s]", dep.TypeString()))
@@ -400,6 +562,14 @@ func (b *builder) posOf(v *types.Var) token.Position {
 	return token.Position{}
 }
 
+// paramName is the name of parameter v, or #<index> when it has none.
+func (b *builder) paramName(v *types.Var) string {
+	if v.Name() == "" || v.Name() == "_" {
+		return "#" + fmt.Sprint(b.paramIndex(v))
+	}
+	return v.Name()
+}
+
 func (b *builder) paramIndex(v *types.Var) int {
 	for _, p := range b.providers {
 		for i, q := range p.Params {
@@ -418,6 +588,17 @@ func (b *builder) paramIndex(v *types.Var) int {
 	return -1
 }
 
+// relativeTo qualifies types with package names, except those of pkg: the
+// way code in pkg spells them.
+func relativeTo(pkg *types.Package) types.Qualifier {
+	return func(p *types.Package) string {
+		if p == pkg {
+			return ""
+		}
+		return p.Name()
+	}
+}
+
 func isPointerTo(ptr, elem types.Type) bool {
 	p, ok := ptr.(*types.Pointer)
 	return ok && types.Identical(p.Elem(), elem)
@@ -425,6 +606,12 @@ func isPointerTo(ptr, elem types.Type) bool {
 
 func vertexAttrs(p *analysis.Provider) []func(*graph.VertexProperties) {
 	label := fmt.Sprintf(`%s\n%s (%s)`, p.KeyString(), p.Name(), p.Scope)
+	if p.Elem != nil {
+		label = fmt.Sprintf(`%s\nevery module of %s`, p.KeyString(), analysis.TypeString(p.Elem))
+	}
+	if p.Bound != nil {
+		label = fmt.Sprintf(`%s\n//newman:bind on %s (%s)`, p.KeyString(), p.Name(), p.Scope)
+	}
 	if p.Input != nil {
 		label = fmt.Sprintf(`%s\nparameter %s of %s`, p.KeyString(), p.Input.Name(), p.Name())
 	}
@@ -434,6 +621,8 @@ func vertexAttrs(p *analysis.Provider) []func(*graph.VertexProperties) {
 	switch {
 	case p.Input != nil:
 		attrs = append(attrs, graph.VertexAttribute("shape", "oval"))
+	case p.Elem != nil:
+		attrs = append(attrs, graph.VertexAttribute("shape", "box3d"))
 	case p.Scope == newman.ScopeSingleton:
 		attrs = append(attrs, graph.VertexAttribute("shape", "box"), graph.VertexAttribute("style", "bold"))
 	case p.Scope == newman.ScopeScoped:

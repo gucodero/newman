@@ -39,6 +39,14 @@
 //     that need a scope (scoped ones and the factories that depend on them)
 //     are methods of *newmanScope, which reach the other modules through
 //     newmanInstance. End closes the scoped modules that were built.
+//
+// A module added by //newman:bind is a method that returns the value of its
+// constructor's module (sqlStoreSingletonAsStore); a newman.All is a method
+// that calls the method of each module of the type (allRoute); a factory with
+// //newman:arg parameters has them as parameters of its method, which is
+// what its newman.Provider1 (or Provider2, Provider3) receives. None of them
+// is ever inlined, so that their replacements apply. runApp builds the
+// singletons marked with //newman:eager before resolving its parameters.
 package codegen
 
 import (
@@ -178,7 +186,7 @@ func (gen *generator) nameModules() {
 			continue
 		}
 		name := baseName(p)
-		if count[name] > 1 {
+		if count[name] > 1 && p.Elem == nil {
 			name = lowerCamel(upperFirst(p.Func.Pkg().Name()) + upperFirst(name))
 		}
 		unique := name
@@ -188,6 +196,10 @@ func (gen *generator) nameModules() {
 		m := &module{p: p, method: unique, build: "build" + upperFirst(unique), replacer: replacerName(p, unique)}
 		used[unique], used[m.build] = true, true
 		switch {
+		case (p.Bound != nil || p.Elem != nil) && gen.g.InScope[p]:
+			m.kind = kindScopeFactory // holds nothing: it calls its constructor's module
+		case p.Bound != nil || p.Elem != nil:
+			m.kind = kindFactory
 		case p.Scope == newman.ScopeSingleton:
 			m.kind = kindSingleton
 		case p.Scope == newman.ScopeScoped:
@@ -229,21 +241,52 @@ func (gen *generator) nameModules() {
 // constructor name without New (DBSingleton), or the method name with an
 // upper-case first letter when the method had to be renamed.
 func replacerName(p *analysis.Provider, method string) string {
+	if p.Elem != nil {
+		return "" // replaced through its modules
+	}
 	if method == baseName(p) {
 		name := p.Func.Name()[len("New"):]
 		if r, _ := utf8.DecodeRuneInString(name); unicode.IsLetter(r) {
-			return upperFirst(name)
+			return upperFirst(name) + bindSuffix(p)
 		}
 	}
 	return upperFirst(method)
 }
 
+// bindSuffix is "As" and the name of the interface for a module added by
+// //newman:bind, whose names are those of its constructor's module plus the
+// suffix (sqlStoreSingletonAsStore), and "" for others.
+func bindSuffix(p *analysis.Provider) string {
+	if p.Bound == nil {
+		return ""
+	}
+	return "As" + typeName(p.Type)
+}
+
+// typeName is the name of a named type, or of the type a pointer points to,
+// or "Type" for others, with an upper-case first letter.
+func typeName(t types.Type) string {
+	if ptr, ok := t.(*types.Pointer); ok {
+		t = ptr.Elem()
+	}
+	switch t := t.(type) {
+	case *types.Named:
+		return upperFirst(t.Obj().Name())
+	case *types.Alias:
+		return upperFirst(t.Obj().Name())
+	}
+	return "Type"
+}
+
 func baseName(p *analysis.Provider) string {
+	if p.Elem != nil {
+		return "all" + typeName(p.Elem) // allRoute
+	}
 	name := lowerCamel(p.Func.Name()[len("New"):])
 	if r, _ := utf8.DecodeRuneInString(name); !unicode.IsLetter(r) && r != '_' {
 		name = "module" + name // e.g. New2FAFactory
 	}
-	return name
+	return name + bindSuffix(p)
 }
 
 func (gen *generator) typ(t types.Type) string {
@@ -258,6 +301,39 @@ func (gen *generator) funcRef(fn *types.Func) string {
 }
 
 func (gen *generator) newman() string { return gen.imports.name(RuntimePath, "newman") }
+
+// argParams returns the parameters of the method of a module whose
+// constructor takes //newman:arg arguments ("a0 UserID, a1 Region") and the
+// names a0, a1...; both empty for other modules.
+func (gen *generator) argParams(p *analysis.Provider) (decl string, names []string) {
+	parts := make([]string, len(p.ArgTypes))
+	names = make([]string, len(p.ArgTypes))
+	for i, t := range p.ArgTypes {
+		names[i] = "a" + strconv.Itoa(i)
+		parts[i] = names[i] + " " + gen.typ(t)
+	}
+	return strings.Join(parts, ", "), names
+}
+
+// funcType is the type of the method of a module: func() (T, error), or
+// func(A) (T, error) and the like when its constructor takes arguments.
+func (gen *generator) funcType(p *analysis.Provider) string {
+	args := make([]string, len(p.ArgTypes))
+	for i, t := range p.ArgTypes {
+		args[i] = gen.typ(t)
+	}
+	return fmt.Sprintf("func(%s) (%s, error)", strings.Join(args, ", "), gen.typ(p.Type))
+}
+
+// providerType spells newman.ProviderN[A..., T] for a module whose
+// constructor takes arguments.
+func (gen *generator) providerType(p *analysis.Provider) string {
+	args := make([]string, len(p.ArgTypes))
+	for i, t := range p.ArgTypes {
+		args[i] = gen.typ(t)
+	}
+	return fmt.Sprintf("%s.Provider%d[%s, %s]", gen.newman(), len(p.ArgTypes), strings.Join(args, ", "), gen.typ(p.Type))
+}
 
 func (gen *generator) writeModulesType() {
 	nm := gen.newman()
@@ -287,7 +363,9 @@ func (gen *generator) writeModulesType() {
 			gen.printf("%s bool\n", m.method)
 		case kindInput:
 		default:
-			gen.printf("%s func() (%s, error)\n", m.method, gen.typ(m.p.Type))
+			if m.p.Elem == nil { // a collection is replaced through its modules
+				gen.printf("%s %s\n", m.method, gen.funcType(m.p))
+			}
 		}
 	}
 	gen.printf("}\n\n")
@@ -312,8 +390,20 @@ func (gen *generator) writeInstance() {
 			continue // a container holds no scoped modules
 		}
 		scope := "ScopeFactory"
-		if m.kind == kindSingleton {
+		if m.p.Scope == newman.ScopeSingleton {
 			scope = "ScopeSingleton"
+		}
+		if len(m.p.ArgTypes) > 0 {
+			// The container cannot build it without its arguments: it holds
+			// the provider, which takes them.
+			pt := gen.providerType(m.p)
+			get := fmt.Sprintf("func() (%s, error) { return m.%s, nil }", pt, m.method)
+			if m.p.Named != "" {
+				gen.printf("%s.BindNamed[%s](m.container, %q, %s.%s, %s)\n", nm, pt, m.p.Named, nm, scope, get)
+			} else {
+				gen.printf("%s.Bind[%s](m.container, %s.%s, %s)\n", nm, pt, nm, scope, get)
+			}
+			continue
 		}
 		if m.p.Named != "" {
 			gen.printf("%s.BindNamed[%s](m.container, %q, %s.%s, m.%s)\n", nm, gen.typ(m.p.Type), m.p.Named, nm, scope, m.method)
@@ -539,8 +629,8 @@ func (gen *generator) writeReplace() {
 	gen.printf("m := &newmanInstance\nif m.replacements == nil {\nm.replacements = &newmanReplacements{}\n}\nreturn m\n}\n\n")
 	report := `r.t.Errorf("%%v", %s)`
 	for _, m := range gen.order {
-		if m.kind == kindInput {
-			continue // given to newmanBeginScope
+		if m.kind == kindInput || m.p.Elem != nil {
+			continue // given to newmanBeginScope, or replaced through its modules
 		}
 		p, t := m.p, gen.typ(m.p.Type)
 		key := t
@@ -574,15 +664,32 @@ func (gen *generator) writeReplace() {
 			gen.printf("m.replacements.%s = false\nm.%s.Reset()\n})\n}\n\n", m.method, m.field)
 			continue
 		}
+		if p.Bound != nil && p.Scope == newman.ScopeSingleton {
+			gen.printf("// %s replaces the %s module\n", m.replacer, key)
+			gen.printf("// (//newman:bind on %s) with v until the test ends; v is never\n", p.Name())
+			gen.printf("// closed. Singletons that keep it are built again.\n")
+			gen.printf("func (r newmanReplacer) %s(v %s) {\n", m.replacer, t)
+			gen.printf("m := r.modules()\n")
+			dropDependents()
+			gen.printf("m.replacements.%s = func() (%s, error) { return v, nil }\n", m.method, t)
+			gen.printf("r.t.Cleanup(func() {\n")
+			dropDependents()
+			gen.printf("m.replacements.%s = nil\n})\n}\n\n", m.method)
+			continue
+		}
 		gen.printf("// %s replaces the %s module\n", m.replacer, key)
-		if m.kind == kindScoped {
+		switch {
+		case p.Bound != nil:
+			gen.printf("// (//newman:bind on %s) with v, called on every resolution,\n", p.Name())
+			gen.printf("// until the test ends. Singletons that keep a value of it are built again.\n")
+		case m.kind == kindScoped:
 			gen.printf("// (%s) with v, called once per scope, until the test ends. Its\n", p.Name())
 			gen.printf("// values are closed by End like those of the constructor.\n")
-		} else {
+		default:
 			gen.printf("// (%s) with v, called on every resolution, until the test ends.\n", p.Name())
 			gen.printf("// Singletons that keep a value of it are built again.\n")
 		}
-		gen.printf("func (r newmanReplacer) %s(v func() (%s, error)) {\n", m.replacer, t)
+		gen.printf("func (r newmanReplacer) %s(v %s) {\n", m.replacer, gen.funcType(p))
 		gen.printf("m := r.modules()\n")
 		dropDependents()
 		gen.printf("m.replacements.%s = v\n", m.method)
@@ -614,9 +721,21 @@ func (gen *generator) writeRunApp(closes bool) {
 	if app.ReturnsError {
 		result = " error"
 	}
+	var eager []*module
+	for _, m := range gen.order {
+		if m.p.Eager {
+			eager = append(eager, m)
+		}
+	}
 	gen.printf("// runApp resolves the parameters of %s without reflection and\n", analysis.ApplicationName)
-	gen.printf("// calls app with them. Singletons are built lazily on first use. It\n")
-	gen.printf("// returns the first construction error")
+	if len(eager) > 0 {
+		gen.printf("// calls app with them. Singletons are built lazily on first use, except\n")
+		gen.printf("// those marked with //newman:eager, which it builds first, dependencies\n")
+		gen.printf("// first. It returns the first construction error")
+	} else {
+		gen.printf("// calls app with them. Singletons are built lazily on first use. It\n")
+		gen.printf("// returns the first construction error")
+	}
 	if app.ReturnsError {
 		gen.printf(" or the error returned by app")
 	}
@@ -628,13 +747,21 @@ func (gen *generator) writeRunApp(closes bool) {
 	} else {
 		gen.printf("func runApp(app func(%s)%s) error {\n", strings.Join(params, ", "), result)
 	}
-	if len(app.Params) > 0 || closes {
+	if len(app.Params) > 0 || closes || len(eager) > 0 {
 		gen.printf("m := &newmanInstance\n")
 	}
 	if closes {
 		gen.printf("defer func() {\n")
 		gen.printf("if p0 := m.close(); p0 != nil {\nerr = %s.Join(err, p0)\n}\n", gen.imports.name("errors", "errors"))
 		gen.printf("}()\n")
+	}
+	if len(eager) > 0 {
+		// Dependencies first, before anything else, so that the program
+		// fails at start-up rather than on first use.
+		gen.printf("// Singletons marked with //newman:eager.\n")
+		for _, m := range eager {
+			gen.printf("if _, err := m.%s(); err != nil {\nreturn err\n}\n", m.method)
+		}
 	}
 	for i, dep := range gen.g.AppDeps {
 		if app.Deferred[i] {
@@ -663,7 +790,23 @@ func (gen *generator) writeModule(m *module) {
 	}
 	decl, repl := m.receiver()
 	recv := decl[:1]
+	if p.Elem != nil {
+		gen.writeCollection(m, decl)
+		return
+	}
+	if p.Bound != nil {
+		bound := gen.modules[p.Bound]
+		gen.printf("// %s provides %s (%s), bound by //newman:bind\n", m.method, key, p.Scope)
+		gen.printf("// on %s: the value of %s.\n", p.Name(), bound.method)
+		gen.printf("func (%s) %s() (%s, error) {\n", decl, m.method, t)
+		gen.printf("if p0 := %s; p0 != nil && p0.%s != nil {\nreturn p0.%s()\n}\n", repl, m.method, m.method)
+		gen.printf("return %s.%s()\n}\n\n", recv, bound.method)
+		return
+	}
 	gen.printf("// %s provides %s (%s) using %s.\n", m.method, key, p.Scope, p.Name())
+	if len(p.ArgTypes) > 0 {
+		gen.printf("// Its parameters are the //newman:arg parameters of the constructor.\n")
+	}
 	if m.field != "" {
 		// A singleton or scoped module is only built once (per scope), so
 		// its build method just calls methods. A replaced singleton is
@@ -688,20 +831,41 @@ func (gen *generator) writeModule(m *module) {
 	// modules are replaced it uses its build method instead, which calls
 	// their methods, so that their replacements apply.
 	body, inlined := gen.body(m, inlineBudget)
-	gen.printf("func (%s) %s() (out %s, err error) {\n", decl, m.method, t)
+	params, names := gen.argParams(p)
+	call := strings.Join(names, ", ")
+	gen.printf("func (%s) %s(%s) (out %s, err error) {\n", decl, m.method, params, t)
 	gen.printf("if p0 := %s; p0 != nil {\n", repl)
-	gen.printf("if p0.%s != nil {\nreturn p0.%s()\n}\n", m.method, m.method)
+	gen.printf("if p0.%s != nil {\nreturn p0.%s(%s)\n}\n", m.method, m.method, call)
 	if inlined {
-		gen.printf("return %s.%s()\n", recv, m.build)
+		gen.printf("return %s.%s(%s)\n", recv, m.build, call)
 	}
 	gen.printf("}\n")
 	gen.buf.Write(body)
 	if inlined {
 		gen.printf("// %s calls %s without inlining its factory dependencies.\n", m.build, p.Name())
-		gen.printf("func (%s) %s() (out %s, err error) {\n", decl, m.build, t)
+		gen.printf("func (%s) %s(%s) (out %s, err error) {\n", decl, m.build, params, t)
 		body, _ := gen.body(m, 0)
 		gen.buf.Write(body)
 	}
+}
+
+// writeCollection writes the method of a newman.All module: it obtains every
+// module of the type through its method, so that replacements apply.
+func (gen *generator) writeCollection(m *module, decl string) {
+	t := gen.typ(m.p.Type)
+	gen.printf("// %s provides %s (factory): every module of type %s.\n", m.method, t, gen.typ(m.p.Elem))
+	gen.printf("func (%s) %s() (out %s, err error) {\n", decl, m.method, t)
+	b := &bodyWriter{gen: gen, scope: m.inScope(), singletons: make(map[*analysis.Provider]string)}
+	elems := gen.g.Deps[m.p]
+	if len(elems) == 0 {
+		gen.printf("return nil, nil\n}\n\n")
+		return
+	}
+	vals := make([]string, len(elems))
+	for i, e := range elems {
+		vals[i] = b.value(e, false)
+	}
+	gen.printf("return %s{%s}, nil\n}\n\n", t, strings.Join(vals, ", "))
 }
 
 // body renders the statements of the method of m that builds its value,
@@ -771,6 +935,9 @@ func (b *bodyWriter) value(dep *analysis.Provider, accounted bool) string {
 		b.singletons[dep] = v
 		return v
 	}
+	if dep.Bound != nil || dep.Elem != nil {
+		return b.call(dep) // replaced on its own, or through its modules
+	}
 	if !accounted {
 		size := gen.inlineSize(dep)
 		if size > b.budget {
@@ -796,8 +963,12 @@ func (b *bodyWriter) value(dep *analysis.Provider, accounted bool) string {
 // which resolves it when called.
 func (b *bodyWriter) args(p *analysis.Provider, accounted bool) []string {
 	args := make([]string, len(p.Params))
+	arg := 0
 	for i, d := range b.gen.g.Deps[p] {
 		switch {
+		case p.Args != nil && p.Args[i]:
+			args[i] = "a" + strconv.Itoa(arg) // a parameter of the method
+			arg++
 		case p.Deferred[i] && d.Input != nil:
 			args[i] = fmt.Sprintf("func() (%s, error) { return s.%s, nil }", b.gen.typ(d.Type), b.gen.modules[d].method)
 		case p.Deferred[i]:
@@ -840,7 +1011,7 @@ func (gen *generator) inlineSize(p *analysis.Provider) int {
 	}
 	n := 1
 	for i, d := range gen.g.Deps[p] {
-		if d.Scope == newman.ScopeFactory && !p.Deferred[i] {
+		if d != nil && d.Scope == newman.ScopeFactory && !p.Deferred[i] && d.Bound == nil && d.Elem == nil {
 			n += gen.inlineSize(d)
 		}
 		if n > inlineBudget {
@@ -913,9 +1084,10 @@ func (s *importSet) name(path, pkgName string) string {
 	return n
 }
 
-// isLocalParam matches the p0, p1, ... locals used in generated functions.
+// isLocalParam matches the p0, p1, ... locals and the a0, a1, ... parameters
+// used in generated functions.
 func isLocalParam(n string) bool {
-	if len(n) < 2 || n[0] != 'p' {
+	if len(n) < 2 || (n[0] != 'p' && n[0] != 'a') {
 		return false
 	}
 	_, err := strconv.Atoi(n[1:])

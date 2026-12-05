@@ -29,3 +29,31 @@ package newman
 // takes part in cycle detection, because calling it from the constructor that
 // receives it would recurse.
 type Provider[T any] func() (T, error)
+
+// Provider1 resolves a module whose constructor takes a value known only at
+// run time: a factory with one parameter marked with //newman:arg. Calling it
+// builds a new value with the argument given, and with the other parameters
+// resolved as usual (assisted injection):
+//
+//	//newman:arg user
+//	func NewReportFactory(db *sql.DB, user UserID) *Report
+//
+//	func NewHandlerSingleton(newReport newman.Provider1[UserID, *Report]) *Handler {
+//		...
+//		r, err := h.newReport(userID)
+//	}
+//
+// A module with arguments can only be received through a provider with the
+// same argument types, in the order of the constructor's parameters. The
+// container holds the provider: resolve newman.Provider1[UserID, *Report]
+// instead of *Report.
+type Provider1[A, T any] func(A) (T, error)
+
+// Provider2 is [Provider1] for a factory with two parameters marked with
+// //newman:arg, in the order of the constructor's parameters.
+type Provider2[A, B, T any] func(A, B) (T, error)
+
+// Provider3 is [Provider1] for a factory with three parameters marked with
+// //newman:arg, in the order of the constructor's parameters. For more, group
+// them in a struct.
+type Provider3[A, B, C, T any] func(A, B, C) (T, error)
