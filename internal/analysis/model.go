@@ -1,0 +1,216 @@
+package analysis
+
+import (
+	"fmt"
+	"go/token"
+	"go/types"
+	"slices"
+	"strconv"
+
+	"golang.org/x/tools/go/packages"
+
+	"github.com/gucodero/newman"
+)
+
+// Provider is a constructor discovered by its name, or a parameter of
+// NewmanScope: a scoped module whose value each scope receives when it begins.
+type Provider struct {
+	Func    *types.Func
+	Package *packages.Package
+	Scope   newman.Scope
+	// Type is the first result of the constructor: the key of the module.
+	Type types.Type
+	// Params are the constructor's parameters. A module added by
+	// //newman:bind has a single one, with no Var: the module of its
+	// constructor. Scope inputs and collections have none.
+	Params []Param
+	// Named is the identifier given with //newman:named, or "" for the
+	// default module of Type.
+	Named string
+	// ReturnsError is true for constructors returning (T, error).
+	ReturnsError bool
+	// Closer says how generated code closes a singleton or a scoped module:
+	// CloseNone, or which Close method its type has. Always CloseNone for
+	// factories and scope inputs.
+	Closer Closer
+	// Input is the parameter of NewmanScope that provides this module, or nil
+	// for a constructor. Func is then NewmanScope.
+	Input *types.Var
+	// Eager is set by //newman:eager on a singleton: runApp builds it before
+	// calling NewmanApplication.
+	Eager bool
+	// Elem is set on the module that collects every module of type Elem, a
+	// newman.All[Elem], which the dependency graph adds when a parameter
+	// needs it. Func and Package are then nil, and Scope is ScopeFactory.
+	Elem types.Type
+	// Bound is set on a module that //newman:bind adds: the module of the
+	// constructor, whose value this one provides as an interface. Type is
+	// then the interface; Func, Scope and Named are those of Bound, and its
+	// only parameter needs Bound. Pos is that of the directive.
+	Bound *Provider
+	Pos   token.Position
+}
+
+// Kind says where a module comes from.
+type Kind uint8
+
+const (
+	// KindConstructor: a constructor New<Name>Factory, Singleton or Scoped.
+	KindConstructor Kind = iota
+	// KindInput: a parameter of NewmanScope (Provider.Input).
+	KindInput
+	// KindBound: an interface added by //newman:bind (Provider.Bound).
+	KindBound
+	// KindCollection: a newman.All[T], added by the dependency graph
+	// (Provider.Elem).
+	KindCollection
+)
+
+// Kind tells the kinds of modules apart by the field that only each has.
+func (p *Provider) Kind() Kind {
+	switch {
+	case p.Input != nil:
+		return KindInput
+	case p.Bound != nil:
+		return KindBound
+	case p.Elem != nil:
+		return KindCollection
+	}
+	return KindConstructor
+}
+
+// ArgTypes are the types of the //newman:arg parameters, in order: a module
+// with arguments is only received through a provider that takes them, such
+// as newman.Provider1[A, T].
+func (p *Provider) ArgTypes() []types.Type {
+	var out []types.Type
+	for _, q := range p.Params {
+		if q.Arg {
+			out = append(out, q.Var.Type())
+		}
+	}
+	return out
+}
+
+// TakesArgs reports whether the constructor has //newman:arg parameters.
+func (p *Provider) TakesArgs() bool {
+	return slices.ContainsFunc(p.Params, func(q Param) bool { return q.Arg })
+}
+
+// Name returns the package-qualified constructor name, e.g.
+// "repository.NewUserRepositorySingleton", or "main.NewmanScope" for a
+// scope input.
+func (p *Provider) Name() string {
+	if p.Kind() == KindCollection {
+		return "newman.All"
+	}
+	return p.Func.Pkg().Name() + "." + p.Func.Name()
+}
+
+// TypeString returns the module type qualified by package names, e.g.
+// "*repository.UserRepository".
+func (p *Provider) TypeString() string { return TypeString(p.Type) }
+
+// KeyString describes the module key: its type and, for named modules, its
+// identifier, e.g. `*sql.DB named "replica"`.
+func (p *Provider) KeyString() string {
+	if p.Named == "" {
+		return p.TypeString()
+	}
+	return fmt.Sprintf("%s named %q", p.TypeString(), p.Named)
+}
+
+// Describe describes the module for diagnostics: its key and where it comes
+// from, e.g. "*sql.Tx (main.NewTxScoped, scoped)" or
+// "*http.Request (parameter r of main.NewmanScope)".
+func (p *Provider) Describe() string {
+	switch p.Kind() {
+	case KindInput:
+		return fmt.Sprintf("%s (parameter %s of %s)", p.KeyString(), p.Input.Name(), p.Name())
+	case KindBound:
+		return fmt.Sprintf("%s (%s, %s, //newman:bind)", p.KeyString(), p.Name(), p.Scope)
+	case KindCollection:
+		return fmt.Sprintf("%s (every module of %s)", p.KeyString(), TypeString(p.Elem))
+	}
+	return fmt.Sprintf("%s (%s, %s)", p.KeyString(), p.Name(), p.Scope)
+}
+
+// Application is the NewmanApplication entry point.
+type Application struct {
+	Func    *types.Func
+	Package *packages.Package
+	// Params are as in Provider; none is an argument.
+	Params       []Param
+	ReturnsError bool
+	Pos          token.Position
+}
+
+// ScopeDecl is the NewmanScope declaration: its parameters are the values
+// that each scope receives when it begins. Its body is not used.
+type ScopeDecl struct {
+	Func    *types.Func
+	Package *packages.Package
+	// Inputs has one scope input per parameter. They are in
+	// Program.Providers too.
+	Inputs []*Provider
+	Pos    token.Position
+}
+
+// Param is a parameter of a constructor or of NewmanApplication: what it
+// needs and how it receives it.
+type Param struct {
+	// Var is the parameter; nil for the dependency of a module added by
+	// //newman:bind and for those of a collection.
+	Var *types.Var
+	// Index is the position of the parameter in the signature, and Pos where
+	// it is declared.
+	Index int
+	Pos   token.Position
+	// Need is the type of the module the parameter needs: its own type, or T
+	// for a provider such as newman.Provider[T]. Nil for an argument.
+	Need types.Type
+	// Deferred is true for a provider (newman.Provider[T], Provider1[A, T]
+	// and the like), which receives a function that resolves the module
+	// instead of the module's value.
+	Deferred bool
+	// ProviderArgs are the argument types of a provider of a module with
+	// arguments, such as newman.Provider1[A, T]; nil otherwise.
+	ProviderArgs []types.Type
+	// Inject is the identifier of the module the parameter receives, from
+	// //newman:inject, or "" for the default one.
+	Inject string
+	// Arg is true for a parameter marked with //newman:arg: not a dependency
+	// but an argument of the providers of the factory.
+	Arg bool
+}
+
+// Name is the name of the parameter, or "" when it has none.
+func (q Param) Name() string {
+	if q.Var == nil {
+		return ""
+	}
+	return q.Var.Name()
+}
+
+// Label names the parameter in diagnostics: its name, or #<index> when it has
+// none.
+func (q Param) Label() string {
+	if name := q.Name(); name != "" && name != "_" {
+		return name
+	}
+	return "#" + strconv.Itoa(q.Index)
+}
+
+// newParams describes the parameters of a signature: each needs the module of
+// its type, or T for a provider.
+func newParams(fset *token.FileSet, sig *types.Signature) []Param {
+	out := make([]Param, sig.Params().Len())
+	for i := range out {
+		v := sig.Params().At(i)
+		out[i] = Param{Var: v, Index: i, Pos: fset.Position(v.Pos()), Need: v.Type()}
+		if t, args, ok := ProvidedType(v.Type()); ok {
+			out[i].Need, out[i].Deferred, out[i].ProviderArgs = t, true, args
+		}
+	}
+	return out
+}

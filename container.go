@@ -187,15 +187,7 @@ func (c *Container) Types() []reflect.Type {
 // a known Scope, or if T already has a default module: a type has at most one
 // default provider, mirroring the generator's rules.
 func Bind[T any](c *Container, scope Scope, provide func() (T, error)) {
-	typ := reflect.TypeFor[T]()
-	checkBinding(typ, "", scope, provide == nil)
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if _, exists := c.bindings[typ]; exists {
-		panic(fmt.Sprintf("newman: %v is already registered", typ))
-	}
-	c.bindings[typ] = binding{scope: scope, provider: provide}
-	c.snapshot.Store(nil)
+	c.bind(reflect.TypeFor[T](), "", scope, provide, provide == nil)
 }
 
 // BindNamed is like [Bind] for the module of type T identified by name. The
@@ -208,20 +200,35 @@ func BindNamed[T any](c *Container, name string, scope Scope, provide func() (T,
 	if name == "" {
 		panic(fmt.Sprintf("newman: empty name for %v; use Bind for the default module", typ))
 	}
-	checkBinding(typ, name, scope, provide == nil)
+	c.bind(typ, name, scope, provide, provide == nil)
+}
+
+// bind registers provide, a func() (T, error) for typ, as the module of typ
+// identified by name ("" for the default module).
+func (c *Container) bind(typ reflect.Type, name string, scope Scope, provide any, nilProvider bool) {
+	checkBinding(typ, name, scope, nilProvider)
+	b := binding{scope: scope, provider: provide}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	key := namedKey{typ, name}
-	if c.named == nil {
-		c.named = make(map[namedKey]binding)
+	if name == "" {
+		if _, exists := c.bindings[typ]; exists {
+			panic(fmt.Sprintf("newman: %v is already registered", typ))
+		}
+		c.bindings[typ] = b
+	} else {
+		key := namedKey{typ, name}
+		if c.named == nil {
+			c.named = make(map[namedKey]binding)
+		}
+		if _, exists := c.named[key]; exists {
+			panic(fmt.Sprintf("newman: %v named %q is already registered", typ, name))
+		}
+		c.named[key] = b
 	}
-	if _, exists := c.named[key]; exists {
-		panic(fmt.Sprintf("newman: %v named %q is already registered", typ, name))
-	}
-	c.named[key] = binding{scope: scope, provider: provide}
 	c.snapshot.Store(nil)
 }
 
+// checkBinding panics on a registration the container cannot hold.
 func checkBinding(typ reflect.Type, name string, scope Scope, nilProvider bool) {
 	what := typ.String()
 	if name != "" {
@@ -279,21 +286,23 @@ func RegisterFactoryNamed[T any](c *Container, name string, constructor func() (
 // module for T: constructor runs on the first successful [Resolve] and its
 // result is reused afterwards. It panics under the same conditions as [Bind].
 func RegisterSingleton[T any](c *Container, constructor func() (T, error)) {
-	if constructor == nil {
-		Bind[T](c, ScopeSingleton, nil) // panics with a descriptive message
-	}
-	lazy := new(Lazy[T])
-	Bind(c, ScopeSingleton, func() (T, error) { return lazy.Get(constructor) })
+	Bind(c, ScopeSingleton, lazily(constructor))
 }
 
 // RegisterSingletonNamed is like [RegisterSingleton] for the module of type T
 // identified by name. It panics under the same conditions as [BindNamed].
 func RegisterSingletonNamed[T any](c *Container, name string, constructor func() (T, error)) {
+	BindNamed(c, name, ScopeSingleton, lazily(constructor))
+}
+
+// lazily returns a provider that calls constructor until it succeeds and then
+// returns its value; nil for a nil constructor, which Bind reports.
+func lazily[T any](constructor func() (T, error)) func() (T, error) {
 	if constructor == nil {
-		BindNamed[T](c, name, ScopeSingleton, nil) // panics with a descriptive message
+		return nil
 	}
 	lazy := new(Lazy[T])
-	BindNamed(c, name, ScopeSingleton, func() (T, error) { return lazy.Get(constructor) })
+	return func() (T, error) { return lazy.Get(constructor) }
 }
 
 // Infallible adapts a constructor that cannot fail to the func() (T, error)

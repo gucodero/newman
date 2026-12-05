@@ -4,8 +4,9 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"maps"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 
 	"golang.org/x/tools/go/packages"
@@ -48,7 +49,8 @@ var identRE = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.-]*$`)
 // followed by letters, digits, '_', '-' or '.'.
 func ValidIdentifier(s string) bool { return identRE.MatchString(s) }
 
-// funcDirectives are the directives found above one function.
+// funcDirectives are the directives found above one function. The zero value
+// is a function without directives.
 type funcDirectives struct {
 	pos token.Position // first directive, for diagnostics
 	// named is the identifier given by //newman:named, or "".
@@ -81,11 +83,28 @@ type bindExpr struct {
 	at   token.Pos // inside the file, for types.Eval
 }
 
+// any reports whether the function has directives.
+func (ds *funcDirectives) any() bool { return ds.pos.IsValid() }
+
+// directiveSet holds the directives of the functions of a package.
+type directiveSet map[*types.Func]*funcDirectives
+
+// noDirectives is what of returns for a function without directives.
+var noDirectives = new(funcDirectives)
+
+// of returns the directives of fn, never nil.
+func (s directiveSet) of(fn *types.Func) *funcDirectives {
+	if ds := s[fn]; ds != nil {
+		return ds
+	}
+	return noDirectives
+}
+
 // collectDirectives parses the newman directives of every function in pkg. It
 // reports malformed directives and directives that are not attached to a
 // top-level function.
-func collectDirectives(pkg *packages.Package, diags *diag.List) map[*types.Func]*funcDirectives {
-	out := make(map[*types.Func]*funcDirectives)
+func collectDirectives(pkg *packages.Package, diags *diag.List) directiveSet {
+	out := make(directiveSet)
 	for _, file := range pkg.Syntax {
 		attached := make(map[*ast.Comment]bool)
 		for _, decl := range file.Decls {
@@ -147,13 +166,14 @@ func firstField(text string) string {
 	return text
 }
 
+// parseDirectives parses the directives above one function, or returns nil
+// if any is malformed.
 func parseDirectives(fset *token.FileSet, list []*ast.Comment, diags *diag.List) *funcDirectives {
-	ds := &funcDirectives{
+	p := &directiveParser{diags: diags, ok: true, ds: &funcDirectives{
 		pos:       fset.Position(list[0].Pos()),
 		inject:    make(map[string]string),
 		injectPos: make(map[string]token.Position),
-	}
-	ok := true
+	}}
 	for _, c := range list {
 		pos := fset.Position(c.Pos())
 		fields := strings.Fields(strings.TrimPrefix(c.Text, directivePrefix))
@@ -164,120 +184,159 @@ func parseDirectives(fset *token.FileSet, list []*ast.Comment, diags *diag.List)
 		args := fields[min(1, len(fields)):]
 		switch verb {
 		case verbNamed:
-			switch {
-			case len(args) != 1:
-				diags.Errorf(pos, "//newman:named takes exactly one identifier: //newman:named <name>")
-				ok = false
-			case !ValidIdentifier(args[0]):
-				diags.Errorf(pos, "invalid identifier %q in //newman:named: use a letter followed by letters, digits, '_', '-' or '.'", args[0])
-				ok = false
-			case ds.named != "":
-				diags.Errorf(pos, "duplicate //newman:named; a constructor provides a single module (already named %q)", ds.named)
-				ok = false
-			default:
-				ds.named, ds.namedPos = args[0], pos
-			}
+			p.named(pos, args)
 		case verbInject:
-			if len(args) == 0 {
-				diags.Errorf(pos, "//newman:inject needs at least one <parameter>=<name> pair")
-				ok = false
-			}
-			for _, arg := range args {
-				param, name, found := strings.Cut(arg, "=")
-				switch {
-				case !found || param == "" || name == "":
-					diags.Errorf(pos, "malformed %q in //newman:inject: use <parameter>=<name>", arg)
-					ok = false
-				case !ValidIdentifier(name):
-					diags.Errorf(pos, "invalid identifier %q in //newman:inject: use a letter followed by letters, digits, '_', '-' or '.'", name)
-					ok = false
-				case ds.inject[param] != "":
-					diags.Errorf(pos, "parameter %s appears twice in //newman:inject", param)
-					ok = false
-				default:
-					ds.inject[param], ds.injectPos[param] = name, pos
-				}
-			}
+			p.inject(pos, args)
 		case verbBind:
-			if len(args) == 0 {
-				diags.Errorf(pos, "//newman:bind needs at least one interface type: //newman:bind <Interface>")
-				ok = false
-			}
-			for _, arg := range args {
-				ds.binds = append(ds.binds, bindExpr{expr: arg, pos: pos, at: c.Pos()})
-			}
+			p.bind(pos, c.Pos(), args)
 		case verbArg:
-			if len(args) == 0 {
-				diags.Errorf(pos, "//newman:arg needs at least one parameter: //newman:arg <parameter>")
-				ok = false
-			}
-			for _, arg := range args {
-				ds.args = append(ds.args, argName{name: arg, pos: pos})
-			}
+			p.arg(pos, args)
 		case verbEager:
-			switch {
-			case len(args) != 0:
-				diags.Errorf(pos, "//newman:eager takes no arguments")
-				ok = false
-			case ds.eager:
-				diags.Errorf(pos, "duplicate //newman:eager")
-				ok = false
-			default:
-				ds.eager, ds.eagerPos = true, pos
-			}
+			p.eager(pos, args)
 		default:
-			msg := "unknown directive //newman:" + verb
-			if s := suggestVerb(verb); s != "" {
-				msg += "; did you mean //newman:" + s + "?"
-			} else {
-				msg += "; the directives are //newman:" + strings.Join(verbs, ", //newman:")
-			}
-			diags.Errorf(pos, "%s", msg)
-			ok = false
+			p.unknown(pos, verb)
 		}
 	}
-	if !ok {
+	if !p.ok {
 		return nil
 	}
-	return ds
+	return p.ds
 }
 
-// resolveInject maps //newman:inject onto the parameters of a function: the
-// result has one identifier per parameter, "" for the default module. Unknown
-// parameter names are reported.
-func resolveInject(ds *funcDirectives, params []*types.Var, what string, diags *diag.List) ([]string, bool) {
-	names := make([]string, len(params))
-	if ds == nil || len(ds.inject) == 0 {
-		return names, true
+// directiveParser fills ds with the directives above one function, one
+// method per verb. ok is cleared by the first malformed one.
+type directiveParser struct {
+	ds    *funcDirectives
+	diags *diag.List
+	ok    bool
+}
+
+func (p *directiveParser) errorf(pos token.Position, format string, args ...any) {
+	p.diags.Errorf(pos, format, args...)
+	p.ok = false
+}
+
+// identifierRule ends the messages about an invalid identifier.
+const identifierRule = "use a letter followed by letters, digits, '_', '-' or '.'"
+
+func (p *directiveParser) named(pos token.Position, args []string) {
+	switch {
+	case len(args) != 1:
+		p.errorf(pos, "//newman:named takes exactly one identifier: //newman:named <name>")
+	case !ValidIdentifier(args[0]):
+		p.errorf(pos, "invalid identifier %q in //newman:named: %s", args[0], identifierRule)
+	case p.ds.named != "":
+		p.errorf(pos, "duplicate //newman:named; a constructor provides a single module (already named %q)", p.ds.named)
+	default:
+		p.ds.named, p.ds.namedPos = args[0], pos
+	}
+}
+
+func (p *directiveParser) inject(pos token.Position, args []string) {
+	if len(args) == 0 {
+		p.errorf(pos, "//newman:inject needs at least one <parameter>=<name> pair")
+	}
+	for _, arg := range args {
+		param, name, found := strings.Cut(arg, "=")
+		switch {
+		case !found || param == "" || name == "":
+			p.errorf(pos, "malformed %q in //newman:inject: use <parameter>=<name>", arg)
+		case !ValidIdentifier(name):
+			p.errorf(pos, "invalid identifier %q in //newman:inject: %s", name, identifierRule)
+		case p.ds.inject[param] != "":
+			p.errorf(pos, "parameter %s appears twice in //newman:inject", param)
+		default:
+			p.ds.inject[param], p.ds.injectPos[param] = name, pos
+		}
+	}
+}
+
+// bind keeps the type expressions: they are evaluated once the constructor
+// is known, in the scope of the file, at the position at.
+func (p *directiveParser) bind(pos token.Position, at token.Pos, args []string) {
+	if len(args) == 0 {
+		p.errorf(pos, "//newman:bind needs at least one interface type: //newman:bind <Interface>")
+	}
+	for _, arg := range args {
+		p.ds.binds = append(p.ds.binds, bindExpr{expr: arg, pos: pos, at: at})
+	}
+}
+
+func (p *directiveParser) arg(pos token.Position, args []string) {
+	if len(args) == 0 {
+		p.errorf(pos, "//newman:arg needs at least one parameter: //newman:arg <parameter>")
+	}
+	for _, arg := range args {
+		p.ds.args = append(p.ds.args, argName{name: arg, pos: pos})
+	}
+}
+
+func (p *directiveParser) eager(pos token.Position, args []string) {
+	switch {
+	case len(args) != 0:
+		p.errorf(pos, "//newman:eager takes no arguments")
+	case p.ds.eager:
+		p.errorf(pos, "duplicate //newman:eager")
+	default:
+		p.ds.eager, p.ds.eagerPos = true, pos
+	}
+}
+
+func (p *directiveParser) unknown(pos token.Position, verb string) {
+	msg := "unknown directive //newman:" + verb
+	if s := suggestVerb(verb); s != "" {
+		msg += "; did you mean //newman:" + s + "?"
+	} else {
+		msg += "; the directives are //newman:" + strings.Join(verbs, ", //newman:")
+	}
+	p.errorf(pos, "%s", msg)
+}
+
+// applyInject sets the Inject field of the parameters named by
+// //newman:inject, reporting unknown parameter names.
+func applyInject(ds *funcDirectives, params []Param, what string, diags *diag.List) bool {
+	if len(ds.inject) == 0 {
+		return true
 	}
 	index := make(map[string]int, len(params))
 	var paramNames []string
-	for i, v := range params {
-		if v.Name() != "" && v.Name() != "_" {
-			index[v.Name()] = i
-			paramNames = append(paramNames, v.Name())
+	for i, q := range params {
+		if q.Name() != "" && q.Name() != "_" {
+			index[q.Name()] = i
+			paramNames = append(paramNames, q.Name())
 		}
 	}
 	ok := true
-	params2 := make([]string, 0, len(ds.inject))
-	for p := range ds.inject {
-		params2 = append(params2, p)
-	}
-	sort.Strings(params2)
-	for _, p := range params2 {
-		i, found := index[p]
+	for _, name := range slices.Sorted(maps.Keys(ds.inject)) {
+		i, found := index[name]
 		if !found {
 			has := "no named parameters"
 			if len(paramNames) > 0 {
 				has = "parameters " + strings.Join(paramNames, ", ")
 			}
-			diags.Errorf(ds.injectPos[p], "//newman:inject refers to parameter %s; %s has %s", p, what, has)
+			diags.Errorf(ds.injectPos[name], "//newman:inject refers to parameter %s; %s has %s", name, what, has)
 			ok = false
 			continue
 		}
-		names[i] = ds.inject[p]
+		params[i].Inject = ds.inject[name]
 	}
-	return names, ok
+	return ok
+}
+
+// firstBindPos is the position of the first //newman:bind.
+func (ds *funcDirectives) firstBindPos() token.Position {
+	if len(ds.binds) == 0 {
+		return token.Position{}
+	}
+	return ds.binds[0].pos
+}
+
+// firstArgPos is the position of the first //newman:arg.
+func (ds *funcDirectives) firstArgPos() token.Position {
+	if len(ds.args) == 0 {
+		return token.Position{}
+	}
+	return ds.args[0].pos
 }
 
 func suggestVerb(verb string) string {

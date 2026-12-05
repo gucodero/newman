@@ -252,7 +252,7 @@ func TestExtras(t *testing.T) {
 			t.Fatalf("Build(%s) failed:\n%s", fixture, diags)
 		}
 		for _, p := range g.Order {
-			if p.Bound == nil && p.Elem == nil && len(p.ArgTypes) == 0 {
+			if p.Kind() == analysis.KindConstructor && !p.TakesArgs() {
 				continue
 			}
 			var deps []string
