@@ -59,7 +59,7 @@ Este archivo se genera desde `internal/diag/codes.go`
 | [NM502](#nm502) | warning | Un singleton retiene una factory |
 | [NM601](#nm601) | error | newman.yaml mal escrito |
 | [NM602](#nm602) | error | Una función coincide con varias reglas |
-| [NM603](#nm603) | warning | Una regla de newman.yaml no coincide con ninguna función |
+| [NM603](#nm603) | warning | Una regla de newman.yaml no coincide con nada |
 | [NM901](#nm901) | error | Error interno de newman |
 
 <a id="nm001"></a>
@@ -516,9 +516,10 @@ renombra la función.
 
 <a id="nm603"></a>
 
-## NM603: Una regla de newman.yaml no coincide con ninguna función
+## NM603: Una regla de newman.yaml no coincide con nada
 
-Ninguna función de los paquetes escaneados coincide con el patrón. Suele ser
+Ninguna función (regla `funcs`) o ningún tipo (regla `structs`) de los paquetes
+escaneados coincide con el patrón. Suele ser
 un error de escritura en el patrón, o un paquete que no está en los patrones
 de newman.
 

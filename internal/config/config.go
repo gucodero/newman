@@ -8,7 +8,7 @@
 //	    packages: "example.com/app/..."
 //	    lifetime: singleton
 //	  - structs: "*Controller"
-//	    lifetime: factory
+//	    lifetime: auto
 //
 // newman looks for the file in the directory where it runs and in its
 // parents, up to the one with go.mod; the first one found applies.
@@ -56,6 +56,10 @@ type Rule struct {
 	Structs  string
 	Packages string
 	Lifetime newman.Scope
+	// Auto is set for lifetime: auto. Lifetime is then ScopeSingleton, which
+	// newman changes to ScopeScoped if the module depends on a module that
+	// needs a scope.
+	Auto bool
 	// Pos is where the rule is written in the file.
 	Pos token.Position
 }
@@ -146,12 +150,16 @@ func find(dir string) (string, error) {
 	}
 }
 
-// lifetimes are the values of lifetime.
+// lifetimes are the values of lifetime, but auto.
 var lifetimes = map[string]newman.Scope{
 	"singleton": newman.ScopeSingleton,
 	"factory":   newman.ScopeFactory,
 	"scoped":    newman.ScopeScoped,
 }
+
+// auto is the lifetime that newman infers: singleton, or scoped when the
+// module depends on a module that needs a scope.
+const auto = "auto"
 
 // Parse reads the file at path whose content is data. A file with errors
 // returns nil.
@@ -295,10 +303,12 @@ func (p *parser) rule(n *yaml.Node) *Rule {
 		r.Packages = pk.Value
 	}
 	if l := fields["lifetime"]; l == nil {
-		p.errorf(n, "a rule needs lifetime: singleton, factory or scoped")
+		p.errorf(n, "a rule needs lifetime: auto, singleton, factory or scoped")
 		ok = false
-	} else if s, known := lifetimes[l.Value]; !known || l.Kind != yaml.ScalarNode {
-		p.errorf(l, "unknown lifetime %q; it is singleton, factory or scoped", l.Value)
+	} else if s, known := lifetimes[l.Value]; l.Kind == yaml.ScalarNode && l.Value == auto {
+		r.Lifetime, r.Auto = newman.ScopeSingleton, true
+	} else if !known || l.Kind != yaml.ScalarNode {
+		p.errorf(l, "unknown lifetime %q; it is auto, singleton, factory or scoped", l.Value)
 		ok = false
 	} else {
 		r.Lifetime = s

@@ -2,6 +2,8 @@ package analysis
 
 import (
 	"go/types"
+
+	"github.com/gucodero/newman"
 )
 
 // Closer is the Close method of a module's type.
@@ -28,6 +30,16 @@ func (c Closer) TakesResult() bool { return c == CloseResultError || c == CloseR
 
 // ReturnsError reports whether Close returns an error.
 func (c Closer) ReturnsError() bool { return c == CloseError || c == CloseResultError }
+
+// SetScoped makes p scoped, for depgraph.Build when it infers the lifetime of
+// an auto module: a scoped module may also be closed with the error of its
+// scope.
+func (p *Provider) SetScoped() {
+	p.Scope = newman.ScopeScoped
+	if p.Bound == nil && p.Elem == nil {
+		p.Closer = closerOf(p.Type, true)
+	}
+}
 
 // closerOf returns how a value of type t is closed: by an exported method
 // Close callable on a local variable of type t (so pointer methods of a

@@ -56,27 +56,24 @@ func StructConstructorName(name string) string {
 // classifyStruct says whether the type named by tn is a struct module, by a
 // rule of newman.yaml, and the lifetime of its module. A type that more than
 // one rule matches is reported, and is not a module.
-func (d *declarations) classifyStruct(pkg *packages.Package, tn *types.TypeName, diags *diag.List) (newman.Scope, bool) {
-	var (
-		matched []string
-		scope   newman.Scope
-	)
+func (d *declarations) classifyStruct(pkg *packages.Package, tn *types.TypeName, diags *diag.List) (scope newman.Scope, auto, ok bool) {
+	var matched []string
 	for _, r := range d.rules {
 		if r.MatchStruct(pkg.PkgPath, tn.Name()) {
 			d.used[r] = true
 			matched = append(matched, fmt.Sprintf("the rule %s at %s", r, r.Pos))
-			scope = r.Lifetime
+			scope, auto = r.Lifetime, r.Auto
 		}
 	}
 	switch len(matched) {
 	case 0:
-		return 0, false
+		return 0, false, false
 	case 1:
-		return scope, true
+		return scope, auto, true
 	}
 	e := diags.Report(diag.RuleConflict, pkg.Fset.Position(tn.Pos()), "%s.%s matches %d rules; a struct module must match one", pkg.Types.Name(), tn.Name(), len(matched))
 	e.Details = matched
-	return 0, false
+	return 0, false, false
 }
 
 // scanStruct returns the module of the struct type tn followed by those that

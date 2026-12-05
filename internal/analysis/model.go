@@ -63,6 +63,11 @@ type Provider struct {
 	// the Init method of the type.
 	Struct *types.TypeName
 	Init   InitKind
+	// Auto is set when a rule of newman.yaml gives the module lifetime: auto.
+	// Scope is then ScopeSingleton until depgraph.Build makes it
+	// ScopeScoped, with SetScoped, because the module depends on a module
+	// that needs a scope.
+	Auto bool
 	// Pos is where diagnostics about the module point: its constructor, its
 	// parameter of NewmanScope, its //newman:bind directive or, for a
 	// collection, the first parameter that needs it.

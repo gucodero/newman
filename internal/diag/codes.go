@@ -454,8 +454,9 @@ con dos reglas de ` + "`newman.yaml`" + ` tendría más de una vida, y newman no
 Ajusta los patrones para que cada función coincida con una sola regla, o
 renombra la función.`},
 
-	{UnusedRule, Warning, "Una regla de newman.yaml no coincide con ninguna función", `
-Ninguna función de los paquetes escaneados coincide con el patrón. Suele ser
+	{UnusedRule, Warning, "Una regla de newman.yaml no coincide con nada", `
+Ninguna función (regla ` + "`funcs`" + `) o ningún tipo (regla ` + "`structs`" + `) de los paquetes
+escaneados coincide con el patrón. Suele ser
 un error de escritura en el patrón, o un paquete que no está en los patrones
 de newman.`},
 

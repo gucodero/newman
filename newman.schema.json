@@ -39,8 +39,9 @@
             "minLength": 1
           },
           "lifetime": {
-            "description": "Vida de los módulos de la regla.",
+            "description": "Vida de los módulos de la regla. auto: newman la infiere; es singleton, salvo que el módulo dependa (aunque sea con un newman.Provider o a través de factories) de un módulo que necesita un scope: entonces es scoped.",
             "enum": [
+              "auto",
               "singleton",
               "factory",
               "scoped"
