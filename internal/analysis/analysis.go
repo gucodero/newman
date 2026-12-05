@@ -69,8 +69,6 @@ type Config struct {
 	Patterns []string
 	// Tags are extra build tags; BuildTag is always added.
 	Tags []string
-	// Env overrides the environment of the underlying go command.
-	Env []string
 	// Overlay replaces file contents, as in packages.Config.Overlay.
 	Overlay map[string][]byte
 }
@@ -125,7 +123,6 @@ func loadPackages(cfg Config) ([]*packages.Package, diag.List, error) {
 		Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax |
 			packages.NeedTypes | packages.NeedTypesInfo | packages.NeedImports,
 		Dir:        cfg.Dir,
-		Env:        cfg.Env,
 		BuildFlags: []string{"-tags=" + strings.Join(tags, ",")},
 		Overlay:    cfg.Overlay,
 	}
@@ -170,7 +167,7 @@ func (d *declarations) scan(pkg *packages.Package, diags *diag.List) {
 			if sd := scanScope(pkg, fn, ds, diags); sd != nil {
 				d.scopes = append(d.scopes, sd)
 			}
-		} else if s, ok := ClassifyName(name); ok {
+		} else if s, ok := classifyName(name); ok {
 			d.providers = append(d.providers, scanProvider(pkg, fn, s, ds, diags)...)
 		} else if ds.any() {
 			diags.Errorf(ds.pos, "newman directives are only allowed on constructors (New<Name>Factory, New<Name>Singleton, New<Name>Scoped) and on %s; %s is neither",

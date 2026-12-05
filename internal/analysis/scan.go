@@ -16,12 +16,12 @@ import (
 	"github.com/gucodero/newman/internal/diag"
 )
 
-// ClassifyName reports whether name follows the constructor naming convention
+// classifyName reports whether name follows the constructor naming convention
 // and, if so, which scope it declares. The part between the "New" (or "new")
 // prefix and the suffix must be non-empty and start with an upper-case
 // letter, a digit or an underscore, so NewsletterFactory is not a
 // constructor while NewNewsletterFactory is.
-func ClassifyName(name string) (newman.Scope, bool) {
+func classifyName(name string) (newman.Scope, bool) {
 	rest, ok := strings.CutPrefix(name, "New")
 	if !ok {
 		if rest, ok = strings.CutPrefix(name, "new"); !ok {
@@ -79,7 +79,7 @@ func (p *Provider) setResult(res *types.Tuple, diags *diag.List) bool {
 		diags.Errorf(p.Pos, "constructor %s must return T or (T, error); it returns %s", p.Name(), tupleString(res))
 		ok = false
 	}
-	if t, _, isProvider := ProvidedType(p.Type); isProvider {
+	if t, _, isProvider := providedType(p.Type); isProvider {
 		d := diags.Errorf(p.Pos, "constructor %s must not return %s: newman creates providers", p.Name(), TypeString(p.Type))
 		d.Details = append(d.Details, fmt.Sprintf("return %s, and declare a parameter of type %s where it is needed", TypeString(t), TypeString(p.Type)))
 		ok = false
@@ -98,7 +98,7 @@ func applyDirectives(p *Provider, ds *funcDirectives, diags *diag.List) ([]*Prov
 		diags.Errorf(ds.eagerPos, "//newman:eager is only allowed on singletons; %s is a %s, which has no single value to build at start-up", p.Name(), p.Scope)
 		return nil, false
 	}
-	if !applyInject(ds, p.Params, "constructor "+p.Name(), diags) || !checkCollectionInject(p.Params, ds, diags) {
+	if !applyInject(ds, p.Params, "constructor "+p.Name(), diags) {
 		return nil, false
 	}
 	if len(ds.args) > 0 && !resolveArgs(p, ds, diags) {
@@ -114,20 +114,6 @@ func applyDirectives(p *Provider, ds *funcDirectives, diags *diag.List) ([]*Prov
 			Params: []Param{{Need: p.Type, Inject: p.Named}}, Bound: p, Pos: b.pos})
 	}
 	return bound, true
-}
-
-// checkCollectionInject reports //newman:inject on parameters that collect
-// every module of a type: there is no single module to choose.
-func checkCollectionInject(params []Param, ds *funcDirectives, diags *diag.List) bool {
-	ok := true
-	for _, q := range params {
-		if _, isAll := CollectedType(q.Need); isAll && q.Inject != "" {
-			diags.Errorf(ds.injectPos[q.Name()], "//newman:inject %s=%s: parameter %s has type %s, which receives every module of the type, named or not",
-				q.Name(), q.Inject, q.Name(), TypeString(q.Var.Type()))
-			ok = false
-		}
-	}
-	return ok
 }
 
 // maxArgs is the most //newman:arg parameters of a factory: the largest
@@ -150,7 +136,7 @@ func resolveArgs(p *Provider, ds *funcDirectives, diags *diag.List) bool {
 	}
 	ok := true
 	for _, a := range ds.args {
-		i := slices.IndexFunc(p.Params, func(q Param) bool { return q.Name() == a.name && a.name != "_" })
+		i := slices.IndexFunc(p.Params, func(q Param) bool { return q.name() == a.name && a.name != "_" })
 		switch {
 		case i < 0:
 			diags.Errorf(a.pos, "//newman:arg refers to parameter %s; constructor %s has no parameter with that name", a.name, p.Name())
@@ -253,7 +239,7 @@ func scanApplication(pkg *packages.Package, fn *types.Func, ds *funcDirectives, 
 		}
 	}
 
-	app := &Application{Func: fn, Package: pkg, Pos: pos}
+	app := &Application{Package: pkg, Pos: pos}
 	res := sig.Results()
 	switch {
 	case res.Len() == 0:
@@ -267,7 +253,7 @@ func scanApplication(pkg *packages.Package, fn *types.Func, ds *funcDirectives, 
 		return nil
 	}
 	app.Params = newParams(pkg.Fset, sig)
-	if !applyInject(ds, app.Params, ApplicationName, diags) || !checkCollectionInject(app.Params, ds, diags) {
+	if !applyInject(ds, app.Params, ApplicationName, diags) {
 		return nil
 	}
 	return app
@@ -292,7 +278,7 @@ func scanScope(pkg *packages.Package, fn *types.Func, ds *funcDirectives, diags 
 		v := sig.Params().At(i)
 		vpos := pkg.Fset.Position(v.Pos())
 		_, isAll := CollectedType(v.Type())
-		if _, _, isProvider := ProvidedType(v.Type()); isProvider || isAll {
+		if _, _, isProvider := providedType(v.Type()); isProvider || isAll {
 			diags.Errorf(vpos, "parameter %s of %s must not be %s: it is a value that the scope receives", v.Name(), ScopeName, TypeString(v.Type()))
 			ok = false
 			continue

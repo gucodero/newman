@@ -1,7 +1,6 @@
 package codegen
 
 import (
-	"strconv"
 	"strings"
 
 	"github.com/gucodero/newman/internal/analysis"
@@ -16,7 +15,7 @@ func (gen *generator) writeRunApp(closes bool) {
 	args := make([]string, len(app.Params))
 	for i, q := range app.Params {
 		params[i] = gen.typ(q.Var.Type())
-		args[i] = "p" + strconv.Itoa(i)
+		args[i] = localName(i)
 	}
 	result := ""
 	if app.ReturnsError {

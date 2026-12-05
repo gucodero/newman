@@ -16,10 +16,6 @@
 //   - (*newmanModules).register: registers each module in the container, with
 //     newman.Bind or, for modules marked with //newman:named,
 //     newman.BindNamed. The container calls it before its first lookup.
-//
-// setup and register are methods, so they add no identifier to the package;
-// module methods always end in Singleton or Factory or start with build, so
-// they cannot clash with them.
 //   - newmanContainer(): the container, for newman.Resolve[T].
 //   - (*newmanModules).close and newmanClose(), only when some singleton has a
 //     Close method: close the singletons that were built, dependents first,
@@ -40,6 +36,11 @@
 //     are methods of *newmanScope, which reach the other modules through
 //     newmanInstance. End closes the scoped modules that were built.
 //
+// setup, register and close are methods, so they add no identifier to the
+// package. Module methods are named after their constructors (see
+// nameModules: userRepositorySingleton, buildUserRepositorySingleton,
+// sqlStoreSingletonAsStore, allRoute), so they never take those names.
+//
 // A module added by //newman:bind is a method that returns the value of its
 // constructor's module (sqlStoreSingletonAsStore); a newman.All is a method
 // that calls the method of each module of the type (allRoute); a factory with
@@ -54,7 +55,6 @@ import (
 	"fmt"
 	"go/format"
 	"go/types"
-	"strconv"
 	"strings"
 
 	"github.com/gucodero/newman/internal/analysis"
@@ -87,8 +87,9 @@ type module struct {
 	// method is the getter, m.<method>() or s.<method>() (T, error); for a
 	// scope input, the field of newmanScope that holds it.
 	method string
-	// build builds the value of a singleton. For a factory it is its body
-	// without inlining, used while modules are replaced in a test.
+	// build builds the value of a singleton or scoped module. For a factory
+	// it is its body without inlining, used while modules are replaced in a
+	// test.
 	build string
 	field string // singleton and scoped only: newman.Lazy[T] slot
 	// replacer is the exported name of the newmanReplacer method, or "" for
@@ -96,13 +97,32 @@ type module struct {
 	replacer string
 }
 
+// recv is the receiver of the module's methods: s in a method of
+// *newmanScope, m in one of *newmanModules.
+func (m *module) recv() string {
+	if m.inScope {
+		return "s"
+	}
+	return "m"
+}
+
+// reach is the expression on which a method of m calls the method of dep: its
+// own receiver, or newmanInstance for a module of newmanModules from a method
+// of *newmanScope.
+func (m *module) reach(dep *module) string {
+	if m.inScope && !dep.inScope {
+		return "newmanInstance"
+	}
+	return m.recv()
+}
+
 // receiver returns the receiver declaration of the module's methods and the
 // expression of the replacements.
 func (m *module) receiver() (decl, replacements string) {
 	if m.inScope {
-		return "s *newmanScope", "newmanInstance.replacements"
+		return m.recv() + " *newmanScope", "newmanInstance.replacements"
 	}
-	return "m *newmanModules", "m.replacements"
+	return m.recv() + " *newmanModules", m.recv() + ".replacements"
 }
 
 // cached reports whether the module keeps its value in a newman.Lazy slot.
@@ -110,7 +130,6 @@ func (m *module) cached() bool { return m.kind == kindSingleton || m.kind == kin
 
 type generator struct {
 	g       *depgraph.Graph
-	out     *types.Package
 	imports *importSet
 	modules map[*analysis.Provider]*module
 	order   []*module
@@ -125,7 +144,6 @@ type generator struct {
 func Generate(g *depgraph.Graph, out *types.Package) ([]byte, error) {
 	gen := &generator{
 		g:       g,
-		out:     out,
 		imports: newImportSet(out),
 		modules: make(map[*analysis.Provider]*module),
 		sizes:   make(map[*analysis.Provider]int),
@@ -203,10 +221,6 @@ func (gen *generator) argParams(p *analysis.Provider) (decl string, names []stri
 	}
 	return strings.Join(parts, ", "), names
 }
-
-// argName is the name of the i-th //newman:arg parameter in generated
-// methods.
-func argName(i int) string { return "a" + strconv.Itoa(i) }
 
 // typeList spells types for generated code, separated by commas.
 func (gen *generator) typeList(ts []types.Type) string {

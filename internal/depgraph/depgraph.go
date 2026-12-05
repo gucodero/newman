@@ -29,8 +29,10 @@ import (
 type Graph struct {
 	// Order lists every provider with its dependencies before itself.
 	Order []*analysis.Provider
-	// Deps maps a provider to the providers of its parameters, in parameter
-	// order.
+	// Deps maps a provider to the providers of its dependencies, parallel
+	// to its Params: those of the parameters of a constructor, with nil for
+	// a //newman:arg parameter; the module of its constructor, for a module
+	// added by //newman:bind; the modules of T, for a newman.All[T].
 	Deps map[*analysis.Provider][]*analysis.Provider
 	// Application is the entry point, or nil.
 	Application *analysis.Application
@@ -74,23 +76,12 @@ func Build(prog *analysis.Program) (*Graph, diag.List) {
 		deps:   make(map[*analysis.Provider][]*analysis.Provider),
 	}
 	b.dedupe()
-
-	for i, p := range b.providers {
-		_ = b.dag.AddVertex(i, vertexAttrs(p)...)
-	}
 	if prog.Application != nil {
 		_ = b.dag.AddVertex(b.appID,
 			graph.VertexAttribute("label", analysis.ApplicationName),
 			graph.VertexAttribute("shape", "doubleoctagon"))
 	}
 
-	g := &Graph{
-		Deps:        b.deps,
-		Application: prog.Application,
-		Scope:       prog.Scope,
-		InScope:     make(map[*analysis.Provider]bool),
-		dag:         b.dag,
-	}
 	// The newman.All modules that linking adds are linked as they are added.
 	for i, p := range b.providers {
 		if p.Kind() == analysis.KindBound {
@@ -99,15 +90,26 @@ func Build(prog *analysis.Program) (*Graph, diag.List) {
 		}
 		b.deps[p] = b.link(i, p.Name(), p.Params)
 	}
+	var appDeps []*analysis.Provider
 	if app := prog.Application; app != nil {
-		g.AppDeps = b.link(b.appID, analysis.ApplicationName, app.Params)
+		appDeps = b.link(b.appID, analysis.ApplicationName, app.Params)
 	}
 	if b.diags.HasErrors() {
 		return nil, b.diags
 	}
-
-	if g.Order = b.order(); b.diags.HasErrors() {
+	order := b.order()
+	if b.diags.HasErrors() {
 		return nil, b.diags
+	}
+
+	g := &Graph{
+		Order:       order,
+		Deps:        b.deps,
+		Application: prog.Application,
+		AppDeps:     appDeps,
+		Scope:       prog.Scope,
+		InScope:     inScope(order, b.deps),
+		dag:         b.dag,
 	}
 	b.checkScopes(g)
 	if b.diags.HasErrors() {
@@ -133,4 +135,13 @@ func (b *builder) order() []*analysis.Provider {
 		}
 	}
 	return out
+}
+
+// add appends p to the providers and adds its vertex, which keeps vertex i
+// being providers[i], and returns the vertex.
+func (b *builder) add(p *analysis.Provider) int {
+	id := len(b.providers)
+	b.providers = append(b.providers, p)
+	_ = b.dag.AddVertex(id, vertexAttrs(p)...)
+	return id
 }

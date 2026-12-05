@@ -14,6 +14,9 @@ import (
 // constructor name: NewUserRepositorySingleton -> userRepositorySingleton.
 // Clashes are resolved by prefixing the package name, then by a number.
 func (gen *generator) nameModules() {
+	// The fixed members of newmanModules and newmanScope and their
+	// receivers. Module methods cannot take these names, because of how they
+	// are derived; the values of NewmanScope, named after its parameters, can.
 	used := map[string]bool{"container": true, "containerOnce": true, "setup": true, "register": true,
 		"replacements": true, "End": true, "s": true, "m": true}
 	for _, id := range analysis.GeneratedIdents {
@@ -29,8 +32,8 @@ func (gen *generator) nameModules() {
 	}
 	for _, p := range gen.g.Order {
 		if p.Kind() == analysis.KindInput {
-			gen.modules[p] = &module{p: p, kind: kindInput, inScope: true}
-			continue
+			gen.modules[p] = &module{p: p, kind: kindOf(p), inScope: gen.g.InScope[p]}
+			continue // named by nameInputs
 		}
 		name := baseName(p)
 		if count[name] > 1 && p.Kind() != analysis.KindCollection {
@@ -164,4 +167,33 @@ func lowerCamel(s string) string {
 func upperFirst(s string) string {
 	r, size := utf8.DecodeRuneInString(s)
 	return string(unicode.ToUpper(r)) + s[size:]
+}
+
+// The names of the variables that generated functions declare. An import
+// cannot take one of them (see importSet), and neither can a value of
+// NewmanScope (see nameInputs).
+//
+// fixedLocals are the receivers (m of *newmanModules, s of *newmanScope, r of
+// newmanReplacer), the named results (out, err) and the parameters and
+// variables of runApp, newmanReplace and the replacers (app, t, v).
+var fixedLocals = []string{"m", "app", "err", "out", "r", "s", "t", "v"}
+
+// localName is the i-th local of a generated function: p0, p1, ...
+func localName(i int) string { return "p" + strconv.Itoa(i) }
+
+// argName is the name of the i-th //newman:arg parameter in generated
+// methods: a0, a1, ...
+func argName(i int) string { return "a" + strconv.Itoa(i) }
+
+// isLocalParam matches the names of localName and argName.
+func isLocalParam(n string) bool {
+	if len(n) < 2 || (n[0] != 'p' && n[0] != 'a') {
+		return false
+	}
+	for _, c := range n[1:] {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
 }

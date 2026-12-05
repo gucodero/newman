@@ -27,10 +27,6 @@ type Config struct {
 	Patterns []string
 	// Tags are extra build tags used while loading.
 	Tags []string
-	// Env overrides the environment of the go command.
-	Env []string
-	// Overlay replaces file contents while loading (used by tests).
-	Overlay map[string][]byte
 	// Output is the path of the generated file. Empty means newman_gen.go in
 	// the directory of the package that declares NewmanApplication.
 	Output string
@@ -40,8 +36,6 @@ type Config struct {
 type Result struct {
 	// Path is the absolute path where Source should be written.
 	Path string
-	// Package is the package the generated file belongs to.
-	Package *packages.Package
 	// Source is the formatted generated code.
 	Source []byte
 	// Graph is the validated dependency graph.
@@ -62,8 +56,6 @@ func Run(cfg Config) (*Result, error) {
 		Dir:      dir,
 		Patterns: cfg.Patterns,
 		Tags:     cfg.Tags,
-		Env:      cfg.Env,
-		Overlay:  cfg.Overlay,
 	})
 	if err != nil {
 		return nil, err
@@ -91,7 +83,7 @@ func Run(cfg Config) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Result{Path: path, Package: out, Source: src, Graph: g, Warnings: sorted(diags)}, nil
+	return &Result{Path: path, Source: src, Graph: g, Warnings: sorted(diags)}, nil
 }
 
 // Write stores the generated source at r.Path.

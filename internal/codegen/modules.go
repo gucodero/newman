@@ -3,7 +3,6 @@ package codegen
 import (
 	"bytes"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/gucodero/newman"
@@ -44,7 +43,7 @@ func (gen *generator) writeBound(m *module) {
 	gen.printf("// on %s: the value of %s.\n", p.Name(), bound.method)
 	gen.printf("func (%s) %s() (%s, error) {\n", decl, m.method, gen.typ(p.Type))
 	gen.writeIfReplaced(m, repl)
-	gen.printf("return %s.%s()\n}\n\n", decl[:1], bound.method)
+	gen.printf("return %s.%s()\n}\n\n", m.reach(bound), bound.method)
 }
 
 // writeCached writes the methods of a singleton or scoped module. It is only
@@ -55,11 +54,8 @@ func (gen *generator) writeCached(m *module) {
 	p := m.p
 	t := gen.typ(p.Type)
 	decl, repl := m.receiver()
-	recv := decl[:1]
+	recv := m.recv()
 	gen.printf("// %s provides %s (%s) using %s.\n", m.method, gen.key(m), p.Scope, p.Name())
-	if p.TakesArgs() {
-		gen.printf("// Its parameters are the //newman:arg parameters of the constructor.\n")
-	}
 	gen.printf("func (%s) %s() (%s, error) {\n", decl, m.method, t)
 	gen.printf("return %s.%s.Get(%s.%s)\n}\n\n", recv, m.field, recv, m.build)
 	if m.kind == kindScoped {
@@ -83,7 +79,7 @@ func (gen *generator) writeFactory(m *module) {
 	p := m.p
 	t := gen.typ(p.Type)
 	decl, repl := m.receiver()
-	recv := decl[:1]
+	recv := m.recv()
 	gen.printf("// %s provides %s (%s) using %s.\n", m.method, gen.key(m), p.Scope, p.Name())
 	if p.TakesArgs() {
 		gen.printf("// Its parameters are the //newman:arg parameters of the constructor.\n")
@@ -119,7 +115,7 @@ func (gen *generator) writeCollection(m *module) {
 		gen.printf("return nil, nil\n}\n\n")
 		return
 	}
-	b := gen.newBodyWriter(m, 0)
+	b := gen.newBodyWriter(m, 0, &gen.buf)
 	vals := make([]string, len(elems))
 	for i, e := range elems {
 		vals[i] = b.value(e, false)
@@ -132,20 +128,18 @@ func (gen *generator) writeCollection(m *module) {
 // closing brace. It reports whether it inlined any.
 func (gen *generator) body(m *module, budget int) ([]byte, bool) {
 	p := m.p
-	saved := gen.buf
-	gen.buf = bytes.Buffer{}
-	defer func() { gen.buf = saved }()
-	b := gen.newBodyWriter(m, budget)
+	var buf bytes.Buffer
+	b := gen.newBodyWriter(m, budget, &buf)
 	args := b.args(p, false)
 	call := fmt.Sprintf("%s(%s)", gen.funcRef(p.Func), strings.Join(args, ", "))
 	if p.ReturnsError {
-		gen.printf("if out, err = %s; err != nil {\n", call)
-		gen.printf("return out, &%s.BuildError{Constructor: %q, Err: err}\n}\n", gen.newman(), p.Name())
-		gen.printf("return out, nil\n}\n\n")
+		b.printf("if out, err = %s; err != nil {\n", call)
+		b.printf("return out, &%s.BuildError{Constructor: %q, Err: err}\n}\n", gen.newman(), p.Name())
+		b.printf("return out, nil\n}\n\n")
 	} else {
-		gen.printf("return %s, nil\n}\n\n", call)
+		b.printf("return %s, nil\n}\n\n", call)
 	}
-	return bytes.Clone(gen.buf.Bytes()), b.inlined
+	return buf.Bytes(), b.inlined
 }
 
 // inlineBudget is the most constructor calls of factory dependencies that a
@@ -157,10 +151,12 @@ const inlineBudget = 16
 // bodyWriter writes the statements that obtain the dependencies of a module
 // method, each into a local p0, p1, ...
 type bodyWriter struct {
-	gen    *generator
+	gen *generator
+	// m is the module whose method is being written, and w where: the file,
+	// or a buffer for a body that is written after its header.
+	m      *module
+	w      *bytes.Buffer
 	locals int
-	// scope is set in a method of *newmanScope, whose receiver is s.
-	scope bool
 	// singletons maps a singleton or scoped module to the local that holds
 	// it: it is read the first time it is needed, in the same order as
 	// without inlining, and reused after that, so constructors run in the
@@ -172,12 +168,18 @@ type bodyWriter struct {
 	inlined bool
 }
 
-func (gen *generator) newBodyWriter(m *module, budget int) *bodyWriter {
-	return &bodyWriter{gen: gen, scope: m.inScope, singletons: make(map[*analysis.Provider]string), budget: budget}
+func (gen *generator) newBodyWriter(m *module, budget int, w *bytes.Buffer) *bodyWriter {
+	return &bodyWriter{gen: gen, m: m, w: w, singletons: make(map[*analysis.Provider]string), budget: budget}
+}
+
+// printf writes to w. Nothing here writes with gen.printf, which would land
+// in the file ahead of a buffered body.
+func (b *bodyWriter) printf(format string, args ...any) {
+	fmt.Fprintf(b.w, format, args...)
 }
 
 func (b *bodyWriter) local() string {
-	v := "p" + strconv.Itoa(b.locals)
+	v := localName(b.locals)
 	b.locals++
 	return v
 }
@@ -214,10 +216,10 @@ func (b *bodyWriter) value(dep *analysis.Provider, accounted bool) string {
 	call := fmt.Sprintf("%s(%s)", gen.funcRef(dep.Func), strings.Join(args, ", "))
 	v := b.local()
 	if dep.ReturnsError {
-		gen.printf("%s, err := %s\n", v, call)
-		gen.printf("if err != nil {\nreturn out, &%s.BuildError{Constructor: %q, Err: err}\n}\n", gen.newman(), dep.Name())
+		b.printf("%s, err := %s\n", v, call)
+		b.printf("if err != nil {\nreturn out, &%s.BuildError{Constructor: %q, Err: err}\n}\n", gen.newman(), dep.Name())
 	} else {
-		gen.printf("%s := %s\n", v, call)
+		b.printf("%s := %s\n", v, call)
 	}
 	return v
 }
@@ -245,24 +247,16 @@ func (b *bodyWriter) args(p *analysis.Provider, accounted bool) []string {
 	return args
 }
 
-// recv returns the expression on which to call the method of dep: the
-// receiver of the method being written, or newmanInstance for a module of
-// newmanModules from a method of *newmanScope.
+// recv returns the expression on which to call the method of dep.
 func (b *bodyWriter) recv(dep *analysis.Provider) string {
-	switch {
-	case !b.scope:
-		return "m"
-	case b.gen.modules[dep].inScope:
-		return "s"
-	}
-	return "newmanInstance"
+	return b.m.reach(b.gen.modules[dep])
 }
 
 // call writes a call to the method of dep.
 func (b *bodyWriter) call(dep *analysis.Provider) string {
 	v := b.local()
-	b.gen.printf("%s, err := %s.%s()\n", v, b.recv(dep), b.gen.modules[dep].method)
-	b.gen.printf("if err != nil {\nreturn out, err\n}\n")
+	b.printf("%s, err := %s.%s()\n", v, b.recv(dep), b.gen.modules[dep].method)
+	b.printf("if err != nil {\nreturn out, err\n}\n")
 	return v
 }
 

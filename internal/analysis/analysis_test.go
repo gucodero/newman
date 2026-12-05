@@ -38,9 +38,9 @@ func TestClassifyName(t *testing.T) {
 		{"NewUserFactoryImpl", 0, false},
 	}
 	for _, tt := range tests {
-		scope, ok := ClassifyName(tt.name)
+		scope, ok := classifyName(tt.name)
 		if ok != tt.ok || scope != tt.scope {
-			t.Errorf("ClassifyName(%q) = %v, %v; want %v, %v", tt.name, scope, ok, tt.scope, tt.ok)
+			t.Errorf("classifyName(%q) = %v, %v; want %v, %v", tt.name, scope, ok, tt.scope, tt.ok)
 		}
 	}
 }
@@ -223,13 +223,13 @@ func TestCheckAccess(t *testing.T) {
 
 func TestValidIdentifier(t *testing.T) {
 	for _, s := range []string{"replica", "db.read", "eu-west_1", "A"} {
-		if !ValidIdentifier(s) {
-			t.Errorf("ValidIdentifier(%q) = false", s)
+		if !validIdentifier(s) {
+			t.Errorf("validIdentifier(%q) = false", s)
 		}
 	}
 	for _, s := range []string{"", "1db", "-x", "a b", "a=b", "Bad!", "ñandú"} {
-		if ValidIdentifier(s) {
-			t.Errorf("ValidIdentifier(%q) = true", s)
+		if validIdentifier(s) {
+			t.Errorf("validIdentifier(%q) = true", s)
 		}
 	}
 }
@@ -455,7 +455,7 @@ func TestProvidedAndCollectedType(t *testing.T) {
 				continue
 			}
 			for _, q := range p.Params {
-				line := fmt.Sprintf("%s: needs %s deferred %t args %s", q.Name(), TypeString(q.Need), q.Deferred, typeStrings(q.ProviderArgs))
+				line := fmt.Sprintf("%s: needs %s deferred %t args %s", q.name(), TypeString(q.Need), q.Deferred, typeStrings(q.ProviderArgs))
 				if elem, ok := CollectedType(q.Need); ok {
 					line += " collects " + TypeString(elem)
 				}
@@ -472,7 +472,7 @@ func TestProvidedAndCollectedType(t *testing.T) {
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("parameters:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	if _, _, ok := ProvidedType(types.Typ[types.Int]); ok {
+	if _, _, ok := providedType(types.Typ[types.Int]); ok {
 		t.Error("int is not a provider")
 	}
 	if _, ok := CollectedType(types.NewSlice(types.Typ[types.Int])); ok {

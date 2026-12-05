@@ -40,7 +40,7 @@ func newImportSet(out *types.Package) *importSet {
 	for _, n := range analysis.GeneratedIdents {
 		s.taken[n] = true
 	}
-	for _, n := range []string{"m", "app", "err", "out", "r", "s", "t", "v"} {
+	for _, n := range fixedLocals {
 		s.taken[n] = true
 	}
 	return s
@@ -71,16 +71,6 @@ func (s *importSet) name(path, pkgName string) string {
 	s.byPath[path] = n
 	s.pkgs[path] = pkgName
 	return n
-}
-
-// isLocalParam matches the p0, p1, ... locals and the a0, a1, ... parameters
-// used in generated functions.
-func isLocalParam(n string) bool {
-	if len(n) < 2 || (n[0] != 'p' && n[0] != 'a') {
-		return false
-	}
-	_, err := strconv.Atoi(n[1:])
-	return err == nil
 }
 
 func (s *importSet) write(w *bytes.Buffer) {

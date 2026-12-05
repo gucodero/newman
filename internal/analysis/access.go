@@ -75,14 +75,14 @@ func (a *accessChecker) checkConstructor(p *Provider) {
 func (a *accessChecker) checkParams(params []Param, consumer string, everyType bool) {
 	for _, q := range params {
 		if _, isAll := CollectedType(q.Need); isAll {
-			a.checkType(q.Pos, q.Need, "parameter %s of %s needs %s", q.Name(), consumer, TypeString(q.Need))
+			a.checkType(q.Pos, q.Need, "parameter %s of %s needs %s", q.name(), consumer, TypeString(q.Need))
 		}
 		typ := q.Var.Type()
 		switch {
 		case everyType:
-			a.checkType(q.Pos, typ, "parameter %s of %s has type %s", q.Name(), consumer, TypeString(typ))
+			a.checkType(q.Pos, typ, "parameter %s of %s has type %s", q.name(), consumer, TypeString(typ))
 		case q.Arg:
-			a.checkType(q.Pos, typ, "parameter %s of %s, marked with //newman:arg, has type %s", q.Name(), consumer, TypeString(typ))
+			a.checkType(q.Pos, typ, "parameter %s of %s, marked with //newman:arg, has type %s", q.name(), consumer, TypeString(typ))
 		}
 	}
 }
