@@ -26,6 +26,8 @@
 //	-check      write nothing; exit with status 1 if the generated file is
 //	            missing or differs from what newman would write (for CI)
 //	-json       print the outcome as JSON on stdout instead of text on stderr
+//	-inspect    like -json, and also describe the program: its modules, how
+//	            they depend on each other and how generated code reaches them
 //	-explain NM401
 //	            print the documentation of a diagnostic code and exit
 //
@@ -62,6 +64,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	dryRun := fs.Bool("dry-run", false, "print the generated code instead of writing it")
 	check := fs.Bool("check", false, "write nothing; exit with status 1 if the generated file is missing or out of date")
 	asJSON := fs.Bool("json", false, "print the outcome as JSON on stdout instead of text on stderr")
+	inspect := fs.Bool("inspect", false, "like -json, and also describe the modules of the program")
 	explain := fs.String("explain", "", "print the documentation of a diagnostic code, such as NM401, and exit")
 	fs.Usage = func() {
 		fmt.Fprintf(stderr, "usage: newman [flags] [packages]\n\nflags:\n")
@@ -77,8 +80,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "newman: -check and -dry-run cannot be used together")
 		return 2
 	}
+	if *inspect {
+		*asJSON = true
+	}
 	if *asJSON && *dryRun {
-		fmt.Fprintln(stderr, "newman: -json and -dry-run cannot be used together: both write to stdout")
+		fmt.Fprintln(stderr, "newman: -json and -inspect cannot be used with -dry-run: they all write to stdout")
 		return 2
 	}
 
@@ -92,6 +98,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		cfg.Tags = strings.Split(*tags, ",")
 	}
 	o := generate(cfg, *dot, *dryRun, *check, stdout)
+	if *inspect && o.res != nil {
+		o.program = o.res.Describe()
+	}
 	if *asJSON {
 		o.writeJSON(stdout)
 	} else {
@@ -109,6 +118,8 @@ type outcome struct {
 	path    string
 	modules int
 	file    fileStatus
+	res     *generator.Result // nil when generation failed
+	program *generator.Program
 }
 
 // fileStatus is what happened to the generated file.
@@ -136,7 +147,7 @@ func generate(cfg generator.Config, dot string, dryRun, check bool, stdout io.Wr
 		o.status = 1
 		return o
 	}
-	o.diags, o.path, o.modules = res.Warnings, res.Path, len(res.Graph.Order)
+	o.res, o.diags, o.path, o.modules = res, res.Warnings, res.Path, len(res.Graph.Order)
 	if dot != "" {
 		if err := writeDOT(res, dot); err != nil {
 			o.err, o.status = "writing DOT graph: "+err.Error(), 1
@@ -219,6 +230,8 @@ type jsonOutcome struct {
 	Error       string           `json:"error,omitempty"`
 	Diagnostics []jsonDiagnostic `json:"diagnostics"`
 	Output      *jsonOutput      `json:"output,omitempty"`
+	// Program is there with -inspect, when generation succeeds.
+	Program *generator.Program `json:"program,omitempty"`
 }
 
 type jsonDiagnostic struct {
@@ -241,7 +254,7 @@ type jsonOutput struct {
 // writeJSON writes the outcome for programs: absolute paths, and every
 // diagnostic with its code and the address of its documentation.
 func (o *outcome) writeJSON(w io.Writer) {
-	j := jsonOutcome{Version: jsonVersion, OK: o.status == 0, Error: o.err, Diagnostics: []jsonDiagnostic{}}
+	j := jsonOutcome{Version: jsonVersion, OK: o.status == 0, Error: o.err, Diagnostics: []jsonDiagnostic{}, Program: o.program}
 	for _, d := range o.diags {
 		info, _ := diag.Explain(d.Code)
 		j.Diagnostics = append(j.Diagnostics, jsonDiagnostic{

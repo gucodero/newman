@@ -294,6 +294,13 @@ func TestGenerateCompiles(t *testing.T) {
 			warnings := res.Warnings.Format(abs)
 			golden(t, tt.fixture, "newman_gen.go.golden", src)
 			golden(t, tt.fixture, "warnings.golden", warnings)
+			prog := res.Describe()
+			checkDescription(t, prog, src)
+			desc, err := json.MarshalIndent(prog, "", "  ")
+			if err != nil {
+				t.Fatal(err)
+			}
+			golden(t, tt.fixture, "program.golden", strings.ReplaceAll(string(desc), abs+string(filepath.Separator), ""))
 			if tt.output == "" && filepath.Base(res.Path) != DefaultFilename {
 				t.Errorf("Path = %s", res.Path)
 			}
@@ -759,5 +766,38 @@ func TestExamplesUpToDate(t *testing.T) {
 				t.Errorf("%s is stale; run go generate ./examples/... ./bench/app ./bench/scope or go test ./internal/generator -update", res.Path)
 			}
 		})
+	}
+}
+
+// checkDescription checks that what Describe says generated code declares is
+// in src: the methods, the fields of the scope and the replacers.
+func checkDescription(t *testing.T, prog *Program, src string) {
+	t.Helper()
+	for _, m := range prog.Modules {
+		// A module with arguments takes them, as a0, a1...
+		params := "()"
+		if len(m.Args) > 0 {
+			params = "(a0 "
+		}
+		var want string
+		switch {
+		case m.Field != "":
+			want = "\t" + m.Field + " "
+		case m.InScope:
+			want = "func (s *newmanScope) " + m.Method + params
+		default:
+			want = "func (m *newmanModules) " + m.Method + params
+		}
+		if m.Method == "" && m.Field == "" || !strings.Contains(src, want) {
+			t.Errorf("module %d (%s): generated code has no %q", m.ID, m.Type, want)
+		}
+		if m.Replacer != "" && !strings.Contains(src, "func (r newmanReplacer) "+m.Replacer+"(") {
+			t.Errorf("module %d (%s): generated code has no replacer %s", m.ID, m.Type, m.Replacer)
+		}
+		for _, d := range m.Dependencies {
+			if d.Module != nil && *d.Module >= m.ID {
+				t.Errorf("module %d (%s) depends on module %d, which comes later", m.ID, m.Type, *d.Module)
+			}
+		}
 	}
 }

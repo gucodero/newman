@@ -1,0 +1,52 @@
+{
+  "package": "github.com/gucodero/newman/internal/generator/testdata/captive",
+  "application": {
+    "func": "github.com/gucodero/newman/internal/generator/testdata/captive.NewmanApplication",
+    "file": "main.go",
+    "line": 11,
+    "column": 6,
+    "params": [
+      {
+        "param": "#0",
+        "module": 1,
+        "via": "value"
+      }
+    ]
+  },
+  "modules": [
+    {
+      "id": 0,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/captive.Request",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/captive.NewRequestFactory",
+      "file": "main.go",
+      "line": 5,
+      "column": 6,
+      "dependencies": [],
+      "method": "requestFactory",
+      "replacer": "RequestFactory"
+    },
+    {
+      "id": 1,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/captive.Cache",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/captive.NewCacheSingleton",
+      "file": "main.go",
+      "line": 9,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "r",
+          "module": 0,
+          "via": "value"
+        }
+      ],
+      "method": "cacheSingleton",
+      "replacer": "CacheSingleton"
+    }
+  ]
+}

@@ -1,0 +1,277 @@
+{
+  "package": "github.com/gucodero/newman/internal/generator/testdata/scopelocals",
+  "application": {
+    "func": "github.com/gucodero/newman/internal/generator/testdata/scopelocals.NewmanApplication",
+    "file": "main.go",
+    "line": 38,
+    "column": 6,
+    "params": [
+      {
+        "param": "a",
+        "module": 11,
+        "via": "value"
+      },
+      {
+        "param": "x",
+        "module": 9,
+        "via": "value"
+      },
+      {
+        "param": "all",
+        "module": 8,
+        "via": "value"
+      },
+      {
+        "param": "e",
+        "module": 10,
+        "via": "value"
+      }
+    ]
+  },
+  "scope": {
+    "func": "github.com/gucodero/newman/internal/generator/testdata/scopelocals.NewmanScope",
+    "file": "main.go",
+    "line": 34,
+    "column": 6,
+    "params": [
+      {
+        "param": "i",
+        "module": 7,
+        "via": "value"
+      }
+    ]
+  },
+  "modules": [
+    {
+      "id": 0,
+      "type": "github.com/gucodero/newman/internal/generator/testdata/scopelocals.v",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/scopelocals.NewVFactory",
+      "file": "main.go",
+      "line": 23,
+      "column": 6,
+      "dependencies": [],
+      "method": "vFactory",
+      "replacer": "VFactory"
+    },
+    {
+      "id": 1,
+      "type": "github.com/gucodero/newman/internal/generator/testdata/scopelocals.p7",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/scopelocals.NewP7Factory",
+      "file": "main.go",
+      "line": 52,
+      "column": 6,
+      "dependencies": [],
+      "method": "p7Factory",
+      "replacer": "P7Factory"
+    },
+    {
+      "id": 2,
+      "type": "github.com/gucodero/newman/internal/generator/testdata/scopelocals.a0",
+      "name": "other",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/scopelocals.NewOtherA0Factory",
+      "file": "main.go",
+      "line": 48,
+      "column": 6,
+      "dependencies": [],
+      "method": "otherA0Factory",
+      "replacer": "OtherA0Factory"
+    },
+    {
+      "id": 3,
+      "type": "github.com/gucodero/newman/internal/generator/testdata/scopelocals.a0",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/scopelocals.NewA0Factory",
+      "file": "main.go",
+      "line": 45,
+      "column": 6,
+      "dependencies": [],
+      "method": "a0Factory",
+      "replacer": "A0Factory"
+    },
+    {
+      "id": 4,
+      "type": "github.com/gucodero/newman/internal/generator/testdata/scopelocals.r",
+      "kind": "bound",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/scopelocals.NewVFactory",
+      "file": "main.go",
+      "line": 22,
+      "column": 1,
+      "dependencies": [
+        {
+          "module": 0,
+          "via": "value"
+        }
+      ],
+      "method": "vFactoryAsR",
+      "replacer": "VFactoryAsR"
+    },
+    {
+      "id": 5,
+      "type": "github.com/gucodero/newman.All[github.com/gucodero/newman/internal/generator/testdata/scopelocals.p7]",
+      "kind": "collection",
+      "lifetime": "factory",
+      "inScope": false,
+      "file": "main.go",
+      "line": 56,
+      "column": 41,
+      "dependencies": [
+        {
+          "module": 1,
+          "via": "value"
+        }
+      ],
+      "method": "allP7"
+    },
+    {
+      "id": 6,
+      "type": "github.com/gucodero/newman.All[github.com/gucodero/newman/internal/generator/testdata/scopelocals.a0]",
+      "kind": "collection",
+      "lifetime": "factory",
+      "inScope": false,
+      "file": "main.go",
+      "line": 56,
+      "column": 22,
+      "dependencies": [
+        {
+          "module": 3,
+          "via": "value"
+        },
+        {
+          "module": 2,
+          "via": "value"
+        }
+      ],
+      "method": "allA0"
+    },
+    {
+      "id": 7,
+      "type": "github.com/gucodero/newman/internal/generator/testdata/scopelocals.id",
+      "kind": "input",
+      "lifetime": "scoped",
+      "inScope": true,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/scopelocals.NewmanScope",
+      "file": "main.go",
+      "line": 34,
+      "column": 18,
+      "dependencies": [],
+      "field": "i"
+    },
+    {
+      "id": 8,
+      "type": "github.com/gucodero/newman.All[github.com/gucodero/newman/internal/generator/testdata/scopelocals.r]",
+      "kind": "collection",
+      "lifetime": "factory",
+      "inScope": false,
+      "file": "main.go",
+      "line": 38,
+      "column": 37,
+      "dependencies": [
+        {
+          "module": 4,
+          "via": "value"
+        }
+      ],
+      "method": "allR"
+    },
+    {
+      "id": 9,
+      "type": "github.com/gucodero/newman/internal/generator/testdata/scopelocals.t",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/scopelocals.NewTFactory",
+      "file": "main.go",
+      "line": 14,
+      "column": 6,
+      "dependencies": [],
+      "method": "tFactory",
+      "replacer": "TFactory"
+    },
+    {
+      "id": 10,
+      "type": "github.com/gucodero/newman/internal/generator/testdata/scopelocals.err",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/scopelocals.NewErrSingleton",
+      "file": "main.go",
+      "line": 27,
+      "column": 6,
+      "dependencies": [],
+      "method": "errSingleton",
+      "replacer": "ErrSingleton"
+    },
+    {
+      "id": 11,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/scopelocals.app",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/scopelocals.NewAppSingleton",
+      "file": "main.go",
+      "line": 10,
+      "column": 6,
+      "dependencies": [],
+      "method": "appSingleton",
+      "replacer": "AppSingleton"
+    },
+    {
+      "id": 12,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/scopelocals.Sizes",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/scopelocals.NewSizesFactory",
+      "file": "main.go",
+      "line": 56,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "as",
+          "module": 6,
+          "via": "value"
+        },
+        {
+          "param": "ps",
+          "module": 5,
+          "via": "value"
+        }
+      ],
+      "method": "sizesFactory",
+      "replacer": "SizesFactory"
+    },
+    {
+      "id": 13,
+      "type": "github.com/gucodero/newman/internal/generator/testdata/scopelocals.m",
+      "kind": "constructor",
+      "lifetime": "scoped",
+      "inScope": true,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/scopelocals.NewMScoped",
+      "file": "main.go",
+      "line": 36,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "i",
+          "module": 7,
+          "via": "value"
+        }
+      ],
+      "method": "mScoped",
+      "replacer": "MScoped"
+    }
+  ]
+}

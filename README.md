@@ -784,6 +784,8 @@ newman [flags] [packages]
   -check      no escribe nada; termina con código 1 si newman_gen.go falta o
               no coincide con lo que newman generaría (para CI)
   -json       escribe el resultado en JSON en stdout, en lugar de texto en stderr
+  -inspect    como -json, y además describe el programa: sus módulos, sus
+              dependencias y cómo los alcanza el código generado
   -explain NM401
               muestra la documentación de un código de diagnóstico y termina
 ```
@@ -831,6 +833,22 @@ newman: newman_gen.go is out of date; run go generate
   tiene `Close`) y `newmanBeginScope` (si hay scopes; `NewmanScope` va
   entonces en el paquete de `-out`). `//newman:eager` no tiene efecto ahí y
   newman lo avisa.
+- Con `-inspect`, el JSON trae además `program`: el paquete de salida,
+  `NewmanApplication` y `NewmanScope` con sus parámetros, y los módulos en orden
+  de inicialización (las dependencias primero; el `id` de un módulo es su
+  posición). De cada módulo dice su tipo con la ruta completa del paquete, su
+  identificador, de dónde sale (`constructor`, `input`, `bound`,
+  `collection`), su vida (`singleton`, `factory`, `scoped`), si vive en un
+  scope, si es eager o newman lo cierra, su constructor y posición, los tipos
+  de sus `//newman:arg`, sus dependencias (con el parámetro, el `id` del
+  módulo y si llega como valor, provider o argumento), y cómo alcanzarlo desde
+  el paquete de salida: `newmanInstance.<method>()`, o `s.<method>()` sobre el
+  scope de `newmanBeginScope`, con los argumentos si los tiene; un valor de
+  `NewmanScope` es el campo `field` del scope. `replacer` es su método de
+  `newmanReplace(t)`. Así un agente entiende la aplicación con una sola
+  llamada, y otra herramienta puede generar código que use los módulos.
+  Escribe el archivo como sin `-inspect`; para no escribir nada, combínalo con
+  `-check`.
 - Visualizar el grafo: `newman -dot graph.dot ./... && dot -Tsvg graph.dot > graph.svg`
   (singletons en caja gruesa, factories en caja discontinua, módulos scoped
   en caja redondeada, colecciones `newman.All` en caja 3D, valores de
@@ -1098,15 +1116,20 @@ APP_DSN=invalid go run ./examples/multipkg   # newman: config.NewConfigSingleton
 
 go test ./...                  # incluye un test que falla si los newman_gen.go están desactualizados
 go test ./internal/generator -update   # reescribe los newman_gen.go de los ejemplos y los .golden de los fixtures
+go test ./internal/diag -update        # reescribe doc/diagnostics.md desde internal/diag/codes.go
 GOTOOLCHAIN=go1.27.4 go test ./...     # la misma suite con otra versión de Go; al salir una, sube golang.org/x/tools
 ```
 
 Las pruebas del generador cargan cada fixture con `go/packages`, generan el
 código y lo vuelven a type-checkear mediante *overlays*, de modo que se
 verifica que el código generado compila sin escribir nada en disco. Además
-comparan el código, los avisos y los diagnósticos de cada fixture con sus
-archivos `.golden`: cualquier cambio de la salida, buscado o no, aparece en el
-diff del commit.
+comparan el código, los avisos, los diagnósticos y la salida de `-inspect` de
+cada fixture con sus archivos `.golden`: cualquier cambio de la salida, buscado
+o no, aparece en el diff del commit. Cada código de diagnóstico tiene que
+aparecer en algún test.
+
+Si trabajas en newman con un agente, [AGENTS.md](AGENTS.md) resume estas
+reglas.
 
 ## Benchmarks
 

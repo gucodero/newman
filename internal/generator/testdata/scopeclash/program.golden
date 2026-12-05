@@ -1,0 +1,112 @@
+{
+  "package": "github.com/gucodero/newman/internal/generator/testdata/scopeclash",
+  "application": {
+    "func": "github.com/gucodero/newman/internal/generator/testdata/scopeclash.NewmanApplication",
+    "file": "main.go",
+    "line": 16,
+    "column": 6,
+    "params": []
+  },
+  "scope": {
+    "func": "github.com/gucodero/newman/internal/generator/testdata/scopeclash.NewmanScope",
+    "file": "main.go",
+    "line": 14,
+    "column": 6,
+    "params": [
+      {
+        "param": "input1",
+        "module": 0,
+        "via": "value"
+      },
+      {
+        "param": "#1",
+        "module": 3,
+        "via": "value"
+      },
+      {
+        "param": "txScoped",
+        "module": 2,
+        "via": "value"
+      },
+      {
+        "param": "End",
+        "module": 1,
+        "via": "value"
+      }
+    ]
+  },
+  "modules": [
+    {
+      "id": 0,
+      "type": "github.com/gucodero/newman/internal/generator/testdata/scopeclash.A",
+      "kind": "input",
+      "lifetime": "scoped",
+      "inScope": true,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/scopeclash.NewmanScope",
+      "file": "main.go",
+      "line": 14,
+      "column": 18,
+      "dependencies": [],
+      "field": "input1"
+    },
+    {
+      "id": 1,
+      "type": "github.com/gucodero/newman/internal/generator/testdata/scopeclash.D",
+      "kind": "input",
+      "lifetime": "scoped",
+      "inScope": true,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/scopeclash.NewmanScope",
+      "file": "main.go",
+      "line": 14,
+      "column": 45,
+      "dependencies": [],
+      "field": "input3"
+    },
+    {
+      "id": 2,
+      "type": "github.com/gucodero/newman/internal/generator/testdata/scopeclash.C",
+      "kind": "input",
+      "lifetime": "scoped",
+      "inScope": true,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/scopeclash.NewmanScope",
+      "file": "main.go",
+      "line": 14,
+      "column": 33,
+      "dependencies": [],
+      "field": "input2"
+    },
+    {
+      "id": 3,
+      "type": "github.com/gucodero/newman/internal/generator/testdata/scopeclash.B",
+      "kind": "input",
+      "lifetime": "scoped",
+      "inScope": true,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/scopeclash.NewmanScope",
+      "file": "main.go",
+      "line": 14,
+      "column": 28,
+      "dependencies": [],
+      "field": "input1_2"
+    },
+    {
+      "id": 4,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/scopeclash.Tx",
+      "kind": "constructor",
+      "lifetime": "scoped",
+      "inScope": true,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/scopeclash.NewTxScoped",
+      "file": "main.go",
+      "line": 12,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "a",
+          "module": 0,
+          "via": "value"
+        }
+      ],
+      "method": "txScoped",
+      "replacer": "TxScoped"
+    }
+  ]
+}

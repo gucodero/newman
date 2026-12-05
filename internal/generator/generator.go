@@ -5,6 +5,7 @@ package generator
 import (
 	"errors"
 	"go/token"
+	"go/types"
 	"os"
 	"path/filepath"
 
@@ -42,6 +43,8 @@ type Result struct {
 	Graph *depgraph.Graph
 	// Warnings are non-fatal diagnostics.
 	Warnings diag.List
+
+	out *types.Package // the package that receives the generated file
 }
 
 // Run analyzes the packages selected by cfg and generates the wiring code.
@@ -86,7 +89,7 @@ func Run(cfg Config) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Result{Path: path, Source: src, Graph: g, Warnings: sorted(diags)}, nil
+	return &Result{Path: path, Source: src, Graph: g, Warnings: sorted(diags), out: out.Types}, nil
 }
 
 // Write stores the generated source at r.Path.

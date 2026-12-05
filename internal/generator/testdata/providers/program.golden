@@ -1,0 +1,153 @@
+{
+  "package": "github.com/gucodero/newman/internal/generator/testdata/providers",
+  "application": {
+    "func": "github.com/gucodero/newman/internal/generator/testdata/providers.NewmanApplication",
+    "file": "main.go",
+    "line": 39,
+    "column": 6,
+    "params": [
+      {
+        "param": "s",
+        "module": 4,
+        "via": "value"
+      },
+      {
+        "param": "b",
+        "module": 5,
+        "via": "value"
+      },
+      {
+        "param": "newRequest",
+        "module": 1,
+        "via": "provider"
+      }
+    ]
+  },
+  "modules": [
+    {
+      "id": 0,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/providers.Config",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/providers.NewConfigSingleton",
+      "file": "main.go",
+      "line": 10,
+      "column": 6,
+      "dependencies": [],
+      "method": "configSingleton",
+      "replacer": "ConfigSingleton"
+    },
+    {
+      "id": 1,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/providers.Request",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/providers.NewRequestFactory",
+      "file": "main.go",
+      "line": 14,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "cfg",
+          "module": 0,
+          "via": "value"
+        }
+      ],
+      "method": "requestFactory",
+      "replacer": "RequestFactory"
+    },
+    {
+      "id": 2,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/providers.Request",
+      "name": "admin",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/providers.NewAdminRequestFactory",
+      "file": "main.go",
+      "line": 17,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "cfg",
+          "module": 0,
+          "via": "value"
+        }
+      ],
+      "method": "adminRequestFactory",
+      "replacer": "AdminRequestFactory"
+    },
+    {
+      "id": 3,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/providers.Job",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/providers.NewJobFactory",
+      "file": "main.go",
+      "line": 33,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "next",
+          "module": 1,
+          "via": "provider"
+        }
+      ],
+      "method": "jobFactory",
+      "replacer": "JobFactory"
+    },
+    {
+      "id": 4,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/providers.Server",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/providers.NewServerSingleton",
+      "file": "main.go",
+      "line": 27,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "newRequest",
+          "module": 1,
+          "via": "provider"
+        },
+        {
+          "param": "admin",
+          "module": 2,
+          "via": "provider"
+        },
+        {
+          "param": "config",
+          "module": 0,
+          "via": "provider"
+        }
+      ],
+      "method": "serverSingleton",
+      "replacer": "ServerSingleton"
+    },
+    {
+      "id": 5,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/providers.Batch",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/providers.NewBatchFactory",
+      "file": "main.go",
+      "line": 37,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "job",
+          "module": 3,
+          "via": "value"
+        }
+      ],
+      "method": "batchFactory",
+      "replacer": "BatchFactory"
+    }
+  ]
+}

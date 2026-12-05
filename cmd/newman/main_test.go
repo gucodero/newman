@@ -117,7 +117,7 @@ func TestWritesFileAndWarnings(t *testing.T) {
 }
 
 func TestBadFlag(t *testing.T) {
-	for _, args := range [][]string{{"-nope"}, {"-check", "-dry-run"}, {"-json", "-dry-run"}, {"-explain", "NM999"}} {
+	for _, args := range [][]string{{"-nope"}, {"-check", "-dry-run"}, {"-json", "-dry-run"}, {"-inspect", "-dry-run"}, {"-explain", "NM999"}} {
 		var stdout, stderr bytes.Buffer
 		if code := run(args, &stdout, &stderr); code != 2 {
 			t.Errorf("%v: exit code %d, want 2", args, code)
@@ -237,5 +237,35 @@ func TestExplain(t *testing.T) {
 		if !strings.HasPrefix(out, "NM401 (error): ") || !strings.HasSuffix(out, diag.DocURL+"#nm401\n") {
 			t.Errorf("%s:\n%s", code, out)
 		}
+	}
+}
+
+// TestInspect checks that -inspect is -json with the description of the
+// program, and that it has none when generation fails.
+func TestInspect(t *testing.T) {
+	chdir(t, filepath.Join("..", "..", "examples", "basic"))
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"-inspect", "-check", "."}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit code %d, stdout:\n%s", code, stdout.String())
+	}
+	var got jsonOutcome
+	if err := json.Unmarshal(stdout.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Program == nil || got.Program.Application == nil || len(got.Program.Modules) != got.Output.Modules {
+		t.Fatalf("got %+v", got.Program)
+	}
+
+	chdir(t, filepath.Join("..", "..", "internal", "generator", "testdata", "cycle"))
+	stdout.Reset()
+	if code := run([]string{"-inspect", "./..."}, &stdout, &stderr); code != 1 {
+		t.Fatalf("exit code %d, want 1", code)
+	}
+	got = jsonOutcome{}
+	if err := json.Unmarshal(stdout.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Program != nil || len(got.Diagnostics) == 0 {
+		t.Errorf("got %+v", got)
 	}
 }

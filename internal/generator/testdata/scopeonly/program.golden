@@ -1,0 +1,26 @@
+{
+  "package": "github.com/gucodero/newman/internal/generator/testdata/scopeonly",
+  "application": {
+    "func": "github.com/gucodero/newman/internal/generator/testdata/scopeonly.NewmanApplication",
+    "file": "main.go",
+    "line": 8,
+    "column": 6,
+    "params": []
+  },
+  "modules": [
+    {
+      "id": 0,
+      "type": "*github.com/gucodero/newman/internal/generator/testdata/scopeonly.Span",
+      "kind": "constructor",
+      "lifetime": "scoped",
+      "inScope": true,
+      "func": "github.com/gucodero/newman/internal/generator/testdata/scopeonly.NewSpanScoped",
+      "file": "main.go",
+      "line": 6,
+      "column": 6,
+      "dependencies": [],
+      "method": "spanScoped",
+      "replacer": "SpanScoped"
+    }
+  ]
+}
