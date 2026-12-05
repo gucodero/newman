@@ -119,6 +119,9 @@ func TestBindPanics(t *testing.T) {
 		"nil factory":   func(c *newman.Container) { newman.RegisterFactory[int](c, nil) },
 		"nil singleton": func(c *newman.Container) { newman.RegisterSingleton[int](c, nil) },
 		"bad scope":     func(c *newman.Container) { newman.Bind(c, newman.Scope(9), newman.Infallible(func() int { return 1 })) },
+		"scoped": func(c *newman.Container) {
+			newman.Bind(c, newman.ScopeScoped, newman.Infallible(func() int { return 1 }))
+		},
 	}
 	for name, fn := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -170,7 +173,7 @@ func TestCloseError(t *testing.T) {
 
 func TestScopeString(t *testing.T) {
 	for s, want := range map[newman.Scope]string{
-		newman.ScopeFactory: "factory", newman.ScopeSingleton: "singleton", 0: "unknown",
+		newman.ScopeFactory: "factory", newman.ScopeSingleton: "singleton", newman.ScopeScoped: "scoped", 0: "unknown",
 	} {
 		if s.String() != want {
 			t.Errorf("%d.String() = %q, want %q", s, s.String(), want)

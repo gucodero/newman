@@ -11,7 +11,14 @@ import (
 // It reports unexported constructors or types from other packages and
 // constructors declared in a different main package.
 func CheckAccess(prog *Program, out *types.Package) (diags diag.List) {
+	if s := prog.Scope; s != nil && s.Func.Pkg().Path() != out.Path() {
+		diags.Errorf(s.Pos, "%s must be declared in package %s, which receives the generated file; it is in %s",
+			ScopeName, out.Path(), s.Func.Pkg().Path())
+	}
 	for _, p := range prog.Providers {
+		if p.Input != nil {
+			continue // NewmanScope is in package out, checked above
+		}
 		fpkg := p.Func.Pkg()
 		if fpkg.Path() != out.Path() {
 			if fpkg.Name() == "main" {

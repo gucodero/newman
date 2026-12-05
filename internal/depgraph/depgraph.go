@@ -5,6 +5,10 @@
 // Edges go from a consumer to its dependency. Cycle prevention is enabled, so
 // an edge that would close a cycle is rejected; the cycle is then
 // reconstructed with a shortest-path search and reported with its full path.
+//
+// It also checks the scopes: a module that needs a scope (a scoped module, a
+// value of NewmanScope or a factory that depends on one of them) cannot be a
+// dependency of a singleton or of NewmanApplication, which outlive scopes.
 package depgraph
 
 import (
@@ -34,6 +38,11 @@ type Graph struct {
 	Application *analysis.Application
 	// AppDeps are the providers of the Application parameters, in order.
 	AppDeps []*analysis.Provider
+	// Scope is the NewmanScope declaration, or nil.
+	Scope *analysis.ScopeDecl
+	// InScope holds the providers that need a scope: scoped modules, scope
+	// inputs and the factories that depend on any of them, directly or not.
+	InScope map[*analysis.Provider]bool
 
 	dag graph.Graph[int, int]
 }
@@ -73,6 +82,8 @@ func Build(prog *analysis.Program) (*Graph, diag.List) {
 	g := &Graph{
 		Deps:        make(map[*analysis.Provider][]*analysis.Provider),
 		Application: prog.Application,
+		Scope:       prog.Scope,
+		InScope:     make(map[*analysis.Provider]bool),
 		dag:         b.dag,
 	}
 	for i, p := range b.providers {
@@ -85,7 +96,6 @@ func Build(prog *analysis.Program) (*Graph, diag.List) {
 		return nil, b.diags
 	}
 
-	b.warnCaptive(g)
 	order, err := graph.StableTopologicalSort(b.dag, func(a, c int) bool { return a < c })
 	if err != nil {
 		b.diags.Errorf(token.Position{}, "computing initialization order: %v", err)
@@ -98,7 +108,65 @@ func Build(prog *analysis.Program) (*Graph, diag.List) {
 			g.Order = append(g.Order, b.providers[order[i]])
 		}
 	}
+	b.checkScopes(g)
+	if b.diags.HasErrors() {
+		return nil, b.diags
+	}
+	b.warnCaptive(g)
 	return g, b.diags
+}
+
+// checkScopes fills g.InScope and reports singletons and the application that
+// depend on a module that needs a scope, even through a newman.Provider: they
+// outlive every scope, so there is no scope to take it from.
+func (b *builder) checkScopes(g *Graph) {
+	for _, p := range g.Order {
+		if p.Scope == newman.ScopeScoped {
+			g.InScope[p] = true
+			continue
+		}
+		for _, d := range g.Deps[p] {
+			if g.InScope[d] && p.Scope == newman.ScopeFactory {
+				g.InScope[p] = true
+			}
+		}
+	}
+	check := func(what, name string, params []*types.Var, deps []*analysis.Provider, hint string) {
+		for i, d := range deps {
+			if !g.InScope[d] {
+				continue
+			}
+			path := []string{name}
+			end := d
+			for end.Scope != newman.ScopeScoped {
+				path = append(path, end.Name())
+				for _, e := range g.Deps[end] {
+					if g.InScope[e] {
+						end = e
+						break
+					}
+				}
+			}
+			path = append(path, end.Name())
+			e := b.diags.Errorf(b.posOf(params[i]), "%s cannot depend on %s, which is scoped: there is one per scope, and %s outlives every scope",
+				what, end.Describe(), what)
+			if len(path) > 2 {
+				e.Details = append(e.Details, "path: "+strings.Join(path, " -> "))
+			}
+			e.Details = append(e.Details, hint)
+			return // one diagnostic per consumer
+		}
+	}
+	for _, p := range g.Order {
+		if p.Scope == newman.ScopeSingleton {
+			check("singleton "+p.Name(), p.Name(), p.Params, g.Deps[p],
+				"make it scoped too (New<Name>Scoped), or pass the value as an argument to the method that needs it")
+		}
+	}
+	if app := g.Application; app != nil {
+		check(analysis.ApplicationName, analysis.ApplicationName, app.Params, g.AppDeps,
+			"resolve it inside a scope: newmanBeginScope(...) and its methods")
+	}
 }
 
 // sameKey reports whether two providers provide the same module: the same
@@ -300,7 +368,7 @@ func (b *builder) warnCaptive(g *Graph) {
 			continue
 		}
 		for i, dep := range g.Deps[p] {
-			if dep.Scope == newman.ScopeFactory && !p.Deferred[i] {
+			if dep.Scope == newman.ScopeFactory && !p.Deferred[i] && !g.InScope[dep] {
 				d := b.diags.Warnf(p.Pos, "singleton %s depends on factory %s; it will keep a single %s for its whole life",
 					p.Name(), dep.Name(), dep.KeyString())
 				d.Details = append(d.Details, fmt.Sprintf("to get a new one when needed, declare the parameter as newman.Provider[%s]", dep.TypeString()))
@@ -313,8 +381,7 @@ func (b *builder) label(id int) string {
 	if id == b.appID {
 		return analysis.ApplicationName
 	}
-	p := b.providers[id]
-	return fmt.Sprintf("%s (%s, %s)", p.KeyString(), p.Name(), p.Scope)
+	return b.providers[id].Describe()
 }
 
 func (b *builder) pos(id int) token.Position {
@@ -358,20 +425,28 @@ func isPointerTo(ptr, elem types.Type) bool {
 
 func vertexAttrs(p *analysis.Provider) []func(*graph.VertexProperties) {
 	label := fmt.Sprintf(`%s\n%s (%s)`, p.KeyString(), p.Name(), p.Scope)
+	if p.Input != nil {
+		label = fmt.Sprintf(`%s\nparameter %s of %s`, p.KeyString(), p.Input.Name(), p.Name())
+	}
 	attrs := []func(*graph.VertexProperties){
 		graph.VertexAttribute("label", strings.ReplaceAll(label, `"`, `\"`)),
-		graph.VertexAttribute("shape", "box"),
 	}
-	if p.Scope == newman.ScopeSingleton {
-		attrs = append(attrs, graph.VertexAttribute("style", "bold"))
-	} else {
-		attrs = append(attrs, graph.VertexAttribute("style", "dashed"))
+	switch {
+	case p.Input != nil:
+		attrs = append(attrs, graph.VertexAttribute("shape", "oval"))
+	case p.Scope == newman.ScopeSingleton:
+		attrs = append(attrs, graph.VertexAttribute("shape", "box"), graph.VertexAttribute("style", "bold"))
+	case p.Scope == newman.ScopeScoped:
+		attrs = append(attrs, graph.VertexAttribute("shape", "box"), graph.VertexAttribute("style", "rounded"))
+	default:
+		attrs = append(attrs, graph.VertexAttribute("shape", "box"), graph.VertexAttribute("style", "dashed"))
 	}
 	return attrs
 }
 
 // WriteDOT writes the graph in Graphviz DOT format. Singletons are drawn with
-// bold boxes, factories with dashed boxes.
+// bold boxes, factories with dashed boxes, scoped modules with rounded boxes
+// and the values of NewmanScope with ovals.
 func (g *Graph) WriteDOT(w io.Writer) error {
 	return draw.DOT(g.dag, w, draw.GraphAttribute("rankdir", "LR"))
 }

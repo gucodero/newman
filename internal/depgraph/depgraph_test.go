@@ -3,6 +3,7 @@ package depgraph
 import (
 	"bytes"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 
@@ -154,6 +155,57 @@ func TestProviders(t *testing.T) {
 	}
 	if !strings.Contains(buf.String(), "style=\"dashed\"") {
 		t.Errorf("provider edges must be dashed in DOT:\n%s", buf.String())
+	}
+}
+
+// TestScopes checks which modules need a scope and how they are drawn.
+func TestScopes(t *testing.T) {
+	g, diags := build(t, "scopes")
+	if g == nil {
+		t.Fatalf("Build failed:\n%s", diags)
+	}
+	if w := diags.Warnings(); len(w) != 0 {
+		t.Errorf("modules of a scope must not be captive dependencies: %v", w)
+	}
+	var in []string
+	for _, p := range g.Order {
+		if g.InScope[p] {
+			in = append(in, p.Describe())
+		}
+	}
+	sort.Strings(in)
+	want := "*main.Audit (main.NewAuditScoped, scoped)|*main.Handler (main.NewHandlerFactory, factory)|*main.Repo (main.NewRepoFactory, factory)|" +
+		"*main.Service (main.NewServiceScoped, scoped)|*main.Tx (main.NewTxScoped, scoped)|" +
+		"context.Context (parameter ctx of main.NewmanScope)|main.RequestID (parameter id of main.NewmanScope)"
+	if got := strings.Join(in, "|"); got != want {
+		t.Errorf("in scope:\n%s\nwant:\n%s", got, want)
+	}
+	var buf bytes.Buffer
+	if err := g.WriteDOT(&buf); err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []string{`style="rounded"`, `shape="oval"`, `parameter ctx of main.NewmanScope`} {
+		if !strings.Contains(buf.String(), w) {
+			t.Errorf("DOT misses %s:\n%s", w, buf.String())
+		}
+	}
+}
+
+func TestScopeErrors(t *testing.T) {
+	g, diags := build(t, "scopegraph")
+	if g != nil {
+		t.Fatal("Build must fail")
+	}
+	out := diags.Error()
+	for _, w := range []string{
+		"singleton main.NewCacheSingleton cannot depend on *main.Tx (main.NewTxScoped, scoped)",
+		"path: main.NewCacheSingleton -> main.NewRepoFactory -> main.NewTxScoped",
+		"singleton main.NewPoolSingleton cannot depend on *main.Tx",
+		"NewmanApplication cannot depend on main.RequestID (parameter id of main.NewmanScope)",
+	} {
+		if !strings.Contains(out, w) {
+			t.Errorf("diagnostics miss %q:\n%s", w, out)
+		}
 	}
 }
 

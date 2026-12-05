@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"go/types"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -30,6 +31,8 @@ func TestClassifyName(t *testing.T) {
 		{"NewsletterFactory", 0, false}, // "sletter" does not start a word
 		{"NewFactory", 0, false},
 		{"NewSingleton", 0, false},
+		{"NewTxScoped", newman.ScopeScoped, true},
+		{"NewScoped", 0, false},
 		{"NewUser", 0, false},
 		{"CreateUserFactory", 0, false},
 		{"NewUserFactoryImpl", 0, false},
@@ -97,6 +100,52 @@ func TestLoadFindsProvidersAndApplication(t *testing.T) {
 		if p.Name() == "store.NewStoreSingleton" && !p.ReturnsError {
 			t.Error("store.NewStoreSingleton should return an error")
 		}
+	}
+}
+
+func TestLoadScope(t *testing.T) {
+	prog, diags, err := Load(Config{Dir: fixture("scopes")})
+	if err != nil || diags.HasErrors() {
+		t.Fatalf("Load: %v\n%s", err, diags)
+	}
+	if prog.Scope == nil || len(prog.Scope.Inputs) != 2 {
+		t.Fatalf("scope = %+v", prog.Scope)
+	}
+	var got []string
+	for _, p := range prog.Providers {
+		if p.Scope == newman.ScopeScoped {
+			got = append(got, p.Describe()+":"+strconv.Itoa(int(p.Closer)))
+		}
+	}
+	// The values of NewmanScope keep the order of its parameters and are
+	// never closed; Tx takes the result of the scope.
+	want := "*main.Audit (main.NewAuditScoped, scoped):2|*main.Service (main.NewServiceScoped, scoped):0|*main.Tx (main.NewTxScoped, scoped):3|" +
+		"context.Context (parameter ctx of main.NewmanScope):0|main.RequestID (parameter id of main.NewmanScope):0"
+	if strings.Join(got, "|") != want {
+		t.Errorf("scoped modules:\n%s\nwant:\n%s", strings.Join(got, "|"), want)
+	}
+}
+
+func TestLoadReportsScopeErrors(t *testing.T) {
+	for dir, wants := range map[string][]string{
+		"scopesig": {"directives are not allowed on NewmanScope", "NewmanScope must return nothing", "parameters a and b of NewmanScope", "parameter p of NewmanScope must not be"},
+	} {
+		_, diags, err := Load(Config{Dir: fixture(dir)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range wants {
+			if !strings.Contains(diags.Error(), w) {
+				t.Errorf("%s: missing %q in:\n%s", dir, w, diags.Error())
+			}
+		}
+	}
+	prog, diags, err := Load(Config{Dir: fixture("scopeother"), Patterns: []string{"./..."}})
+	if err != nil || diags.HasErrors() {
+		t.Fatalf("Load: %v\n%s", err, diags)
+	}
+	if out := CheckAccess(prog, prog.Application.Package.Types).Error(); !strings.Contains(out, "NewmanScope must be declared in package") {
+		t.Errorf("CheckAccess: %s", out)
 	}
 }
 
@@ -281,6 +330,12 @@ type Field struct{ Close func() error }
 type Unexported struct{}
 func (Unexported) close() error { return nil }
 type I interface{ Close() error }
+type Tx struct{}
+func (*Tx) Close(error) error { return nil }
+type Span struct{}
+func (Span) Close(err error) {}
+type Wrong struct{}
+func (Wrong) Close(string) error { return nil }
 `
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, "p.go", src, 0)
@@ -295,8 +350,21 @@ type I interface{ Close() error }
 		"Err": CloseError, "Void": CloseVoid, "Variadic": CloseNone, "Two": CloseNone,
 		"Field": CloseNone, "Unexported": CloseNone, "I": CloseError,
 	} {
-		if got := closerOf(pkg.Scope().Lookup(name).Type()); got != want {
+		if got := closerOf(pkg.Scope().Lookup(name).Type(), false); got != want {
 			t.Errorf("closerOf(%s) = %d, want %d", name, got, want)
+		}
+	}
+	// Scoped modules may also take the result of the scope.
+	for name, want := range map[string]Closer{
+		"Err": CloseError, "Tx": CloseResultError, "Span": CloseResultVoid, "Wrong": CloseNone, "Variadic": CloseNone,
+	} {
+		if got := closerOf(pkg.Scope().Lookup(name).Type(), true); got != want {
+			t.Errorf("closerOf(%s, true) = %d, want %d", name, got, want)
+		}
+	}
+	for name, want := range map[string]Closer{"Tx": CloseNone, "Span": CloseNone} {
+		if got := closerOf(pkg.Scope().Lookup(name).Type(), false); got != want {
+			t.Errorf("closerOf(%s, false) = %d, want %d", name, got, want)
 		}
 	}
 }
