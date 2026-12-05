@@ -46,6 +46,7 @@ func main() {
 - [Varias instancias del mismo tipo](#varias-instancias-del-mismo-tipo)
 - [Entry point: NewmanApplication y runApp](#entry-point-newmanapplication-y-runapp)
 - [Cierre de singletons](#cierre-de-singletons)
+- [Reemplazar módulos en pruebas](#reemplazar-módulos-en-pruebas)
 - [Errores detectados en generación](#errores-detectados-en-generación)
 - [Errores en tiempo de ejecución](#errores-en-tiempo-de-ejecución)
 - [CLI](#cli)
@@ -371,6 +372,48 @@ No debe correr mientras se resuelven módulos.
 Si ya cerrabas a mano en `NewmanApplication`, quita ese cierre: un segundo
 `Close` puede devolver error según el tipo (`*os.File`, por ejemplo).
 
+## Reemplazar módulos en pruebas
+
+En un test del paquete de `NewmanApplication`, `newmanReplace(t)` (generado)
+reemplaza cualquier módulo hasta que el test termina, sin tocar los
+constructores. Tiene un método por módulo, con el nombre del constructor sin
+`New`:
+
+```go
+func TestReport(t *testing.T) {
+	newmanReplace(t).DBSingleton(fakeDB{"users": {"test"}})          // singleton: un valor
+	newmanReplace(t).ReplicaDBSingleton(fakeDB{"orders": {"#1"}})    // con identificador
+	newmanReplace(t).ClockFactory(func() (Clock, error) {            // factory: una función
+		return fixedClock{}, nil
+	})
+
+	err := runApp(func(srv *http.Server, r *service.Report) error {
+		// r se construyó con los reemplazos
+		return nil
+	})
+	...
+}
+```
+
+- **Llega a todas partes**: `runApp`, los providers, el container y cualquier
+  módulo que dependa del reemplazado, también una factory que otra escribía
+  en línea.
+- **Los dependientes se reconstruyen**: los singletons ya construidos que
+  guardaban el valor anterior se descartan (y se cierran, si tienen `Close`),
+  así que se construyen de nuevo con el reemplazo.
+- **El reemplazo es del test**: newman nunca lo cierra, ni al terminar
+  `runApp`, así que sirve para varios `runApp` del mismo test. Si el módulo
+  real ya estaba construido, lo cierra al reemplazarlo.
+- **Se restaura solo**: con `t.Cleanup`, al terminar el test (o el subtest)
+  vuelven los módulos reales.
+- **Sin costo en producción**: un singleton reemplazado se guarda en su slot
+  lazy, así que leerlo cuesta lo mismo; una factory revisa un puntero que fuera
+  de los tests es `nil`. El código generado no importa `testing`: acepta
+  cualquier valor con `Cleanup` y `Errorf`, como `*testing.T`.
+
+Reemplaza antes de resolver, y no en tests con `t.Parallel()`: los módulos son
+del paquete y los comparten todos sus tests.
+
 ## Errores detectados en generación
 
 Todos los errores se acumulan (no sólo el primero), se ordenan por posición y
@@ -419,7 +462,8 @@ main.go:20:6: newman: NewmanApplication must return nothing or error; it returns
 
 Otros: constructores o tipos no exportados de otros paquetes, constructores en
 otro paquete `main`, más de un `NewmanApplication`, identificadores reservados
-(`runApp`, `newmanContainer`, `newmanClose`, `newmanModules`, `newmanInstance`) declarados por
+(`runApp`, `newmanContainer`, `newmanClose`, `newmanReplace`, `newmanReplacer`,
+`newmanReplacements`, `newmanModules`, `newmanInstance`) declarados por
 el usuario, y cualquier error de compilación propio del código analizado.
 
 ## Errores en tiempo de ejecución
@@ -541,7 +585,9 @@ func (m *newmanModules) userServiceFactory() (out *UserService, err error) {
   depende, hasta 16 llamadas, y lee cada singleton una sola vez por
   resolución. El orden en que corren los constructores es el mismo que con
   llamadas entre métodos; pasado ese tope, llama al método de la dependencia
-  para que el código no crezca sin control.
+  para que el código no crezca sin control. Mientras haya
+  [módulos reemplazados](#reemplazar-módulos-en-pruebas) llama a los métodos,
+  para que los reemplazos lleguen a todas partes.
 - La salida es determinista (orden topológico estable) y pasa por `gofmt`.
 - Los imports se renombran si chocan entre sí, con identificadores de tu
   paquete o con variables del código generado (p. ej. `http2 "net/http"`
@@ -637,7 +683,7 @@ db, err := newman.Resolve[Database](c)
 | `RegisterFactoryNamed[T](c, id, fn)` / `RegisterSingletonNamed[T](c, id, fn)` / `BindNamed[T](c, id, scope, fn)` | Igual, para una instancia con identificador |
 | `ResolveNamed[T](c, id)` / `MustResolveNamed[T](c, id)` | Resuelve una instancia con identificador |
 | `HasNamed[T](c, id)` / `ScopeOfNamed[T](c, id)` / `Names[T](c)` | Introspección de las instancias con identificador |
-| `Lazy[T]` | Holder lazy thread-safe que no cachea errores; `Reset` lo vacía (lo usa el cierre generado) |
+| `Lazy[T]` | Holder lazy thread-safe que no cachea errores; `Reset` lo vacía y `Set` le pone un valor (los usan el cierre y los reemplazos generados) |
 | `BuildError` / `CloseError` | Error de un constructor o de un `Close`, con el constructor que lo causó |
 
 Registrar dos veces la instancia por defecto de un tipo, o dos veces el mismo
@@ -662,8 +708,9 @@ identificador de un tipo, provoca `panic`.
 - Si una construcción entra en pánico, el pánico se propaga; un singleton que
   entra en pánico se reintenta en la siguiente resolución.
 - Reservado: el build tag `newmangen` y los identificadores `runApp`,
-  `newmanContainer`, `newmanClose`, `newmanModules` y `newmanInstance` en el
-  paquete de salida.
+  `newmanContainer`, `newmanClose`, `newmanReplace`, `newmanReplacer`,
+  `newmanReplacements`, `newmanModules` y `newmanInstance` en el paquete de
+  salida.
 
 ## Arquitectura
 

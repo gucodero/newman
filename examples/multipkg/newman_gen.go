@@ -30,8 +30,25 @@ type newmanModules struct {
 	orderRepositorySingletonLazy newman.Lazy[*order.Repository]
 	handlerSingletonLazy         newman.Lazy[*http.Handler]
 	serverSingletonLazy          newman.Lazy[*http2.Server]
-	containerOnce                sync.Once
-	container                    *newman.Container
+	// replacements is nil outside tests; see newmanReplace.
+	replacements  *newmanReplacements
+	containerOnce sync.Once
+	container     *newman.Container
+}
+
+// newmanReplacements holds the modules replaced with newmanReplace: true
+// for a singleton whose Lazy slot holds a replacement, the replacement
+// function for a factory.
+type newmanReplacements struct {
+	configSingleton          bool
+	dbSingleton              bool
+	replicaDBSingleton       bool
+	userRepositorySingleton  bool
+	orderRepositorySingleton bool
+	loggerFactory            func() (*logging.Logger, error)
+	reportFactory            func() (*service.Report, error)
+	handlerSingleton         bool
+	serverSingleton          bool
 }
 
 // newmanInstance holds every module. Its zero value is ready to use:
@@ -80,12 +97,280 @@ func newmanClose() error {
 // their errors are joined.
 func (m *newmanModules) close() error {
 	var out []error
-	if p0, p1 := m.serverSingletonLazy.Reset(); p1 && p0 != nil {
-		if err := p0.Close(); err != nil {
-			out = append(out, &newman.CloseError{Constructor: "http.NewServerSingleton", Err: err})
+	if m.replacements == nil || !m.replacements.serverSingleton {
+		if p0, p1 := m.serverSingletonLazy.Reset(); p1 && p0 != nil {
+			if err := p0.Close(); err != nil {
+				out = append(out, &newman.CloseError{Constructor: "http.NewServerSingleton", Err: err})
+			}
 		}
 	}
 	return errors.Join(out...)
+}
+
+// newmanReplace replaces modules for the rest of the test t, usually a
+// *testing.T: newmanReplace(t).DBSingleton(fake). The entry point, providers,
+// the container and every module that depends on a replaced one receive
+// the replacement until the test ends. Replace modules before resolving
+// them, and not in parallel tests: the modules are shared by the package.
+func newmanReplace(t interface {
+	Cleanup(func())
+	Errorf(format string, args ...any)
+}) newmanReplacer {
+	return newmanReplacer{t: t}
+}
+
+// newmanReplacer has a method per module; see newmanReplace.
+type newmanReplacer struct {
+	t interface {
+		Cleanup(func())
+		Errorf(format string, args ...any)
+	}
+}
+
+// modules returns the modules, ready to hold replacements.
+func (r newmanReplacer) modules() *newmanModules {
+	m := &newmanInstance
+	if m.replacements == nil {
+		m.replacements = &newmanReplacements{}
+	}
+	return m
+}
+
+// ConfigSingleton replaces the *config.Config module
+// (config.NewConfigSingleton) with v until the test ends. The value it replaces, if
+// already built, is closed if it has a Close method; v is never closed.
+// Singletons that keep it are built again.
+func (r newmanReplacer) ConfigSingleton(v *config.Config) {
+	m := r.modules()
+	if !m.replacements.serverSingleton {
+		if p0, p1 := m.serverSingletonLazy.Reset(); p1 && p0 != nil {
+			if err := p0.Close(); err != nil {
+				r.t.Errorf("%v", &newman.CloseError{Constructor: "http.NewServerSingleton", Err: err})
+			}
+		}
+	}
+	if !m.replacements.handlerSingleton {
+		m.handlerSingletonLazy.Reset()
+	}
+	if !m.replacements.orderRepositorySingleton {
+		m.orderRepositorySingletonLazy.Reset()
+	}
+	if !m.replacements.userRepositorySingleton {
+		m.userRepositorySingletonLazy.Reset()
+	}
+	if !m.replacements.replicaDBSingleton {
+		m.replicaDBSingletonLazy.Reset()
+	}
+	if !m.replacements.dbSingleton {
+		m.dbSingletonLazy.Reset()
+	}
+	m.configSingletonLazy.Set(v)
+	m.replacements.configSingleton = true
+	r.t.Cleanup(func() {
+		if !m.replacements.serverSingleton {
+			if p0, p1 := m.serverSingletonLazy.Reset(); p1 && p0 != nil {
+				if err := p0.Close(); err != nil {
+					r.t.Errorf("%v", &newman.CloseError{Constructor: "http.NewServerSingleton", Err: err})
+				}
+			}
+		}
+		if !m.replacements.handlerSingleton {
+			m.handlerSingletonLazy.Reset()
+		}
+		if !m.replacements.orderRepositorySingleton {
+			m.orderRepositorySingletonLazy.Reset()
+		}
+		if !m.replacements.userRepositorySingleton {
+			m.userRepositorySingletonLazy.Reset()
+		}
+		if !m.replacements.replicaDBSingleton {
+			m.replicaDBSingletonLazy.Reset()
+		}
+		if !m.replacements.dbSingleton {
+			m.dbSingletonLazy.Reset()
+		}
+		m.replacements.configSingleton = false
+		m.configSingletonLazy.Reset()
+	})
+}
+
+// DBSingleton replaces the database.DB module
+// (database.NewDBSingleton) with v until the test ends. The value it replaces, if
+// already built, is closed if it has a Close method; v is never closed.
+// Singletons that keep it are built again.
+func (r newmanReplacer) DBSingleton(v database.DB) {
+	m := r.modules()
+	if !m.replacements.serverSingleton {
+		if p0, p1 := m.serverSingletonLazy.Reset(); p1 && p0 != nil {
+			if err := p0.Close(); err != nil {
+				r.t.Errorf("%v", &newman.CloseError{Constructor: "http.NewServerSingleton", Err: err})
+			}
+		}
+	}
+	if !m.replacements.handlerSingleton {
+		m.handlerSingletonLazy.Reset()
+	}
+	if !m.replacements.userRepositorySingleton {
+		m.userRepositorySingletonLazy.Reset()
+	}
+	m.dbSingletonLazy.Set(v)
+	m.replacements.dbSingleton = true
+	r.t.Cleanup(func() {
+		if !m.replacements.serverSingleton {
+			if p0, p1 := m.serverSingletonLazy.Reset(); p1 && p0 != nil {
+				if err := p0.Close(); err != nil {
+					r.t.Errorf("%v", &newman.CloseError{Constructor: "http.NewServerSingleton", Err: err})
+				}
+			}
+		}
+		if !m.replacements.handlerSingleton {
+			m.handlerSingletonLazy.Reset()
+		}
+		if !m.replacements.userRepositorySingleton {
+			m.userRepositorySingletonLazy.Reset()
+		}
+		m.replacements.dbSingleton = false
+		m.dbSingletonLazy.Reset()
+	})
+}
+
+// ReplicaDBSingleton replaces the database.DB named "replica" module
+// (database.NewReplicaDBSingleton) with v until the test ends. The value it replaces, if
+// already built, is closed if it has a Close method; v is never closed.
+// Singletons that keep it are built again.
+func (r newmanReplacer) ReplicaDBSingleton(v database.DB) {
+	m := r.modules()
+	if !m.replacements.orderRepositorySingleton {
+		m.orderRepositorySingletonLazy.Reset()
+	}
+	m.replicaDBSingletonLazy.Set(v)
+	m.replacements.replicaDBSingleton = true
+	r.t.Cleanup(func() {
+		if !m.replacements.orderRepositorySingleton {
+			m.orderRepositorySingletonLazy.Reset()
+		}
+		m.replacements.replicaDBSingleton = false
+		m.replicaDBSingletonLazy.Reset()
+	})
+}
+
+// UserRepositorySingleton replaces the *user.Repository module
+// (user.NewRepositorySingleton) with v until the test ends. The value it replaces, if
+// already built, is closed if it has a Close method; v is never closed.
+// Singletons that keep it are built again.
+func (r newmanReplacer) UserRepositorySingleton(v *user.Repository) {
+	m := r.modules()
+	if !m.replacements.serverSingleton {
+		if p0, p1 := m.serverSingletonLazy.Reset(); p1 && p0 != nil {
+			if err := p0.Close(); err != nil {
+				r.t.Errorf("%v", &newman.CloseError{Constructor: "http.NewServerSingleton", Err: err})
+			}
+		}
+	}
+	if !m.replacements.handlerSingleton {
+		m.handlerSingletonLazy.Reset()
+	}
+	m.userRepositorySingletonLazy.Set(v)
+	m.replacements.userRepositorySingleton = true
+	r.t.Cleanup(func() {
+		if !m.replacements.serverSingleton {
+			if p0, p1 := m.serverSingletonLazy.Reset(); p1 && p0 != nil {
+				if err := p0.Close(); err != nil {
+					r.t.Errorf("%v", &newman.CloseError{Constructor: "http.NewServerSingleton", Err: err})
+				}
+			}
+		}
+		if !m.replacements.handlerSingleton {
+			m.handlerSingletonLazy.Reset()
+		}
+		m.replacements.userRepositorySingleton = false
+		m.userRepositorySingletonLazy.Reset()
+	})
+}
+
+// OrderRepositorySingleton replaces the *order.Repository module
+// (order.NewRepositorySingleton) with v until the test ends. The value it replaces, if
+// already built, is closed if it has a Close method; v is never closed.
+// Singletons that keep it are built again.
+func (r newmanReplacer) OrderRepositorySingleton(v *order.Repository) {
+	m := r.modules()
+	m.orderRepositorySingletonLazy.Set(v)
+	m.replacements.orderRepositorySingleton = true
+	r.t.Cleanup(func() {
+		m.replacements.orderRepositorySingleton = false
+		m.orderRepositorySingletonLazy.Reset()
+	})
+}
+
+// LoggerFactory replaces the *logging.Logger module
+// (logging.NewLoggerFactory) with v, called on every resolution, until the test ends.
+// Singletons that keep a value of it are built again.
+func (r newmanReplacer) LoggerFactory(v func() (*logging.Logger, error)) {
+	m := r.modules()
+	m.replacements.loggerFactory = v
+	r.t.Cleanup(func() {
+		m.replacements.loggerFactory = nil
+	})
+}
+
+// ReportFactory replaces the *service.Report module
+// (service.NewReportFactory) with v, called on every resolution, until the test ends.
+// Singletons that keep a value of it are built again.
+func (r newmanReplacer) ReportFactory(v func() (*service.Report, error)) {
+	m := r.modules()
+	m.replacements.reportFactory = v
+	r.t.Cleanup(func() {
+		m.replacements.reportFactory = nil
+	})
+}
+
+// HandlerSingleton replaces the *http.Handler module
+// (http.NewHandlerSingleton) with v until the test ends. The value it replaces, if
+// already built, is closed if it has a Close method; v is never closed.
+// Singletons that keep it are built again.
+func (r newmanReplacer) HandlerSingleton(v *http.Handler) {
+	m := r.modules()
+	if !m.replacements.serverSingleton {
+		if p0, p1 := m.serverSingletonLazy.Reset(); p1 && p0 != nil {
+			if err := p0.Close(); err != nil {
+				r.t.Errorf("%v", &newman.CloseError{Constructor: "http.NewServerSingleton", Err: err})
+			}
+		}
+	}
+	m.handlerSingletonLazy.Set(v)
+	m.replacements.handlerSingleton = true
+	r.t.Cleanup(func() {
+		if !m.replacements.serverSingleton {
+			if p0, p1 := m.serverSingletonLazy.Reset(); p1 && p0 != nil {
+				if err := p0.Close(); err != nil {
+					r.t.Errorf("%v", &newman.CloseError{Constructor: "http.NewServerSingleton", Err: err})
+				}
+			}
+		}
+		m.replacements.handlerSingleton = false
+		m.handlerSingletonLazy.Reset()
+	})
+}
+
+// ServerSingleton replaces the *http2.Server module
+// (http.NewServerSingleton) with v until the test ends. The value it replaces, if
+// already built, is closed if it has a Close method; v is never closed.
+// Singletons that keep it are built again.
+func (r newmanReplacer) ServerSingleton(v *http2.Server) {
+	m := r.modules()
+	if !m.replacements.serverSingleton {
+		if p0, p1 := m.serverSingletonLazy.Reset(); p1 && p0 != nil {
+			if err := p0.Close(); err != nil {
+				r.t.Errorf("%v", &newman.CloseError{Constructor: "http.NewServerSingleton", Err: err})
+			}
+		}
+	}
+	m.serverSingletonLazy.Set(v)
+	m.replacements.serverSingleton = true
+	r.t.Cleanup(func() {
+		m.replacements.serverSingleton = false
+		m.serverSingletonLazy.Reset()
+	})
 }
 
 // runApp resolves the parameters of NewmanApplication without reflection and
@@ -188,11 +473,22 @@ func (m *newmanModules) buildOrderRepositorySingleton() (out *order.Repository, 
 
 // loggerFactory provides *logging.Logger (factory) using logging.NewLoggerFactory.
 func (m *newmanModules) loggerFactory() (out *logging.Logger, err error) {
+	if p0 := m.replacements; p0 != nil {
+		if p0.loggerFactory != nil {
+			return p0.loggerFactory()
+		}
+	}
 	return logging.NewLoggerFactory(), nil
 }
 
 // reportFactory provides *service.Report (factory) using service.NewReportFactory.
 func (m *newmanModules) reportFactory() (out *service.Report, err error) {
+	if p0 := m.replacements; p0 != nil {
+		if p0.reportFactory != nil {
+			return p0.reportFactory()
+		}
+		return m.buildReportFactory()
+	}
 	p0, err := m.userRepositorySingleton()
 	if err != nil {
 		return out, err
@@ -202,6 +498,23 @@ func (m *newmanModules) reportFactory() (out *service.Report, err error) {
 		return out, err
 	}
 	p2 := logging.NewLoggerFactory()
+	return service.NewReportFactory(p0, p1, p2), nil
+}
+
+// buildReportFactory calls service.NewReportFactory without inlining its factory dependencies.
+func (m *newmanModules) buildReportFactory() (out *service.Report, err error) {
+	p0, err := m.userRepositorySingleton()
+	if err != nil {
+		return out, err
+	}
+	p1, err := m.orderRepositorySingleton()
+	if err != nil {
+		return out, err
+	}
+	p2, err := m.loggerFactory()
+	if err != nil {
+		return out, err
+	}
 	return service.NewReportFactory(p0, p1, p2), nil
 }
 

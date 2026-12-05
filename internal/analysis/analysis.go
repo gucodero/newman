@@ -67,7 +67,8 @@ func depTypes(params []*types.Var) (needs []types.Type, deferred []bool) {
 // GeneratedIdents are the package-level identifiers declared by the generated
 // file. User code may reference them before the file exists, so "undefined"
 // errors about them are tolerated while loading.
-var GeneratedIdents = []string{"runApp", "newmanContainer", "newmanClose", "newmanModules", "newmanInstance"}
+var GeneratedIdents = []string{"runApp", "newmanContainer", "newmanClose", "newmanReplace",
+	"newmanReplacer", "newmanReplacements", "newmanModules", "newmanInstance"}
 
 // Provider is a constructor discovered by its name.
 type Provider struct {

@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -145,5 +146,38 @@ func TestClose(t *testing.T) {
 	}
 	if ok := string(generate(t, "ok")); strings.Contains(ok, "newmanClose") || strings.Contains(ok, `"errors"`) {
 		t.Errorf("without closers nothing must be generated:\n%s", ok)
+	}
+}
+
+// TestReplace checks the shape of the replacement code: factories check
+// m.replacements and only those that inline something have a build method
+// without inlining; replacer methods are named after the constructor.
+func TestReplace(t *testing.T) {
+	// gofmt aligns struct fields with spaces.
+	src := regexp.MustCompile(`([^\s]) +`).ReplaceAllString(string(generate(t, "replace")), "$1 ")
+	for _, want := range []string{
+		"replacements *newmanReplacements",
+		"aFactory func() (*A, error)",
+		"dbSingleton bool",
+		// C inlines B and A: while modules are replaced it calls their methods.
+		"if p0 := m.replacements; p0 != nil {\n\t\tif p0.cFactory != nil {\n\t\t\treturn p0.cFactory()\n\t\t}\n\t\treturn m.buildCFactory()\n\t}",
+		"func (m *newmanModules) buildCFactory() (out *C, err error) {\n\tp0, err := m.bFactory()",
+		"func (r newmanReplacer) DBSingleton(v *DB) {",
+		"func (r newmanReplacer) AFactory(v func() (*A, error)) {",
+		// Replacing A empties Svc, which keeps a C that keeps an A.
+		"m.replacements.aFactory = v",
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("generated code misses %q:\n%s", want, src)
+		}
+	}
+	// A inlines nothing: no build method for it.
+	if strings.Contains(src, "buildAFactory") {
+		t.Error("a factory that inlines nothing must not have a build method")
+	}
+	start := strings.Index(src, "func (r newmanReplacer) AFactory(")
+	body := src[start : start+strings.Index(src[start:], "\n}\n")]
+	if !strings.Contains(body, "m.svcSingletonLazy.Reset()") || strings.Contains(body, "repoSingletonLazy") {
+		t.Errorf("AFactory must empty Svc and only Svc:\n%s", body)
 	}
 }

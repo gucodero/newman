@@ -65,6 +65,13 @@
 // their errors, as [*CloseError], to runApp's result. Code that only uses the
 // container calls the generated newmanClose instead.
 //
+// # Replacing modules in tests
+//
+// The generated newmanReplace(t) replaces any module until the test ends, for
+// runApp, providers, the container and every module that depends on it:
+//
+//	newmanReplace(t).DBSingleton(fakeDB)
+//
 // # Generating
 //
 // Add a go:generate directive to the package that declares NewmanApplication:

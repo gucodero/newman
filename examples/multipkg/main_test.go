@@ -11,6 +11,7 @@ import (
 	"github.com/gucodero/newman/examples/multipkg/database"
 	"github.com/gucodero/newman/examples/multipkg/order"
 	"github.com/gucodero/newman/examples/multipkg/service"
+	"github.com/gucodero/newman/examples/multipkg/transport/http"
 	"github.com/gucodero/newman/examples/multipkg/user"
 )
 
@@ -123,5 +124,38 @@ func TestRunAppClosesServer(t *testing.T) {
 	}
 	if database.Connections() != connections {
 		t.Error("the database has no Close: it must stay built")
+	}
+}
+
+// fakeDB is a database.DB for tests.
+type fakeDB map[string][]string
+
+func (db fakeDB) Query(table string) []string { return db[table] }
+
+// TestReplace replaces the default and the "replica" databases for a subtest:
+// runApp, the handler (a singleton with a newman.Provider) and Resolve see the
+// fakes, and the real databases come back when the subtest ends.
+func TestReplace(t *testing.T) {
+	summary := func(t *testing.T) (got string) {
+		t.Helper()
+		if err := runApp(func(_ *nethttp.Server, r *service.Report) error { got = r.Summary(); return nil }); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	t.Run("fakes", func(t *testing.T) {
+		newmanReplace(t).DBSingleton(fakeDB{"users": {"test"}})
+		newmanReplace(t).ReplicaDBSingleton(fakeDB{"orders": {"#1"}})
+		if got := summary(t); got != "users=test orders=#1" {
+			t.Errorf("summary with fakes = %q", got)
+		}
+		rec := httptest.NewRecorder()
+		newman.MustResolve[*http.Handler](newmanContainer()).ServeHTTP(rec, httptest.NewRequest(nethttp.MethodGet, "/", nil))
+		if !strings.Contains(rec.Body.String(), "users: [test]") {
+			t.Errorf("handler with fakes: %q", rec.Body.String())
+		}
+	})
+	if got := summary(t); got != "users=ada,grace orders=#1001,#1002,#1003" {
+		t.Errorf("summary after the subtest = %q, want the real databases", got)
 	}
 }
