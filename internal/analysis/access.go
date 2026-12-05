@@ -1,9 +1,8 @@
 package analysis
 
 import (
+	"go/token"
 	"go/types"
-
-	"golang.org/x/tools/go/packages"
 
 	"github.com/gucodero/newman/internal/diag"
 )
@@ -13,73 +12,77 @@ import (
 // It reports unexported constructors or types from other packages and
 // constructors declared in a different main package.
 func CheckAccess(prog *Program, out *types.Package) (diags diag.List) {
+	a := &accessChecker{out: out, diags: &diags}
 	if s := prog.Scope; s != nil && s.Func.Pkg().Path() != out.Path() {
 		diags.Errorf(s.Pos, "%s must be declared in package %s, which receives the generated file; it is in %s",
 			ScopeName, out.Path(), s.Func.Pkg().Path())
 	}
 	for _, p := range prog.Providers {
-		if p.Input != nil {
-			continue // NewmanScope is in package out, checked above
-		}
-		if p.Bound != nil {
+		switch p.Kind() {
+		case KindInput:
+			// NewmanScope is in package out, checked above.
+		case KindBound:
 			// The constructor is checked with its own module.
-			if tn := inaccessible(p.Type, out); tn != nil {
-				diags.Errorf(p.Pos, "//newman:bind on %s names %s, which uses %s.%s, unexported in package %s",
-					p.Name(), p.TypeString(), tn.Pkg().Name(), tn.Name(), tn.Pkg().Path())
-			}
-			continue
-		}
-		fpkg := p.Func.Pkg()
-		if fpkg.Path() != out.Path() {
-			if fpkg.Name() == "main" {
-				diags.Errorf(p.Pos, "constructor %s is declared in another main package (%s) and cannot be imported by %s",
-					p.Name(), fpkg.Path(), out.Path())
-				continue
-			}
-			if !p.Func.Exported() {
-				diags.Errorf(p.Pos, "constructor %s is unexported and cannot be called from package %s; export it or move it to that package",
-					p.Name(), out.Path())
-				continue
-			}
-		}
-		if tn := inaccessible(p.Type, out); tn != nil {
-			diags.Errorf(p.Pos, "constructor %s returns %s, which uses %s.%s, unexported in package %s",
-				p.Name(), p.TypeString(), tn.Pkg().Name(), tn.Name(), tn.Pkg().Path())
-		}
-		checkCollections(p.Package, p.Params, p.DepTypes, p.Name(), out, &diags)
-		for i, v := range p.Params {
-			if p.Args == nil || !p.Args[i] {
-				continue
-			}
-			if tn := inaccessible(v.Type(), out); tn != nil {
-				diags.Errorf(p.Package.Fset.Position(v.Pos()), "parameter %s of %s, marked with //newman:arg, has type %s, which uses %s.%s, unexported in package %s",
-					v.Name(), p.Name(), TypeString(v.Type()), tn.Pkg().Name(), tn.Name(), tn.Pkg().Path())
-			}
+			a.checkType(p.Pos, p.Type, "//newman:bind on %s names %s", p.Name(), p.TypeString())
+		default:
+			a.checkConstructor(p)
 		}
 	}
 	if app := prog.Application; app != nil {
-		checkCollections(app.Package, app.Params, app.DepTypes, ApplicationName, out, &diags)
-		for _, v := range app.Params {
-			if tn := inaccessible(v.Type(), out); tn != nil {
-				diags.Errorf(app.Package.Fset.Position(v.Pos()), "parameter %s of %s has type %s, which uses %s.%s, unexported in package %s",
-					v.Name(), ApplicationName, TypeString(v.Type()), tn.Pkg().Name(), tn.Name(), tn.Pkg().Path())
-			}
-		}
+		a.checkParams(app.Params, ApplicationName, true)
 	}
 	return diags
 }
 
-// checkCollections reports parameters that collect every module of a type
-// that package out cannot spell: generated code writes newman.All[T] for them.
-// Other parameters need a module, whose type is checked with it.
-func checkCollections(pkg *packages.Package, params []*types.Var, needs []types.Type, consumer string, out *types.Package, diags *diag.List) {
-	for i, v := range params {
-		if _, isAll := CollectedType(needs[i]); !isAll {
-			continue
+// accessChecker reports what generated code in package out cannot use.
+type accessChecker struct {
+	out   *types.Package
+	diags *diag.List
+}
+
+// checkType reports that out cannot spell t. The message, which says where t
+// is needed, is completed with the unexported type that t uses.
+func (a *accessChecker) checkType(pos token.Position, t types.Type, format string, args ...any) {
+	if tn := inaccessible(t, a.out); tn != nil {
+		args = append(args, tn.Pkg().Name(), tn.Name(), tn.Pkg().Path())
+		a.diags.Errorf(pos, format+", which uses %s.%s, unexported in package %s", args...)
+	}
+}
+
+// checkConstructor reports a constructor that out cannot call, or whose
+// types it cannot spell.
+func (a *accessChecker) checkConstructor(p *Provider) {
+	if fpkg := p.Func.Pkg(); fpkg.Path() != a.out.Path() {
+		if fpkg.Name() == "main" {
+			a.diags.Errorf(p.Pos, "constructor %s is declared in another main package (%s) and cannot be imported by %s",
+				p.Name(), fpkg.Path(), a.out.Path())
+			return
 		}
-		if tn := inaccessible(needs[i], out); tn != nil {
-			diags.Errorf(pkg.Fset.Position(v.Pos()), "parameter %s of %s needs %s, which uses %s.%s, unexported in package %s",
-				v.Name(), consumer, TypeString(needs[i]), tn.Pkg().Name(), tn.Name(), tn.Pkg().Path())
+		if !p.Func.Exported() {
+			a.diags.Errorf(p.Pos, "constructor %s is unexported and cannot be called from package %s; export it or move it to that package",
+				p.Name(), a.out.Path())
+			return
+		}
+	}
+	a.checkType(p.Pos, p.Type, "constructor %s returns %s", p.Name(), p.TypeString())
+	a.checkParams(p.Params, p.Name(), false)
+}
+
+// checkParams reports the types that generated code spells for the
+// parameters of a consumer: the collections and the //newman:arg parameters
+// or, with everyType, which is the case of NewmanApplication, all of them.
+// Other parameters need a module, whose type is checked with it.
+func (a *accessChecker) checkParams(params []Param, consumer string, everyType bool) {
+	for _, q := range params {
+		if _, isAll := CollectedType(q.Need); isAll {
+			a.checkType(q.Pos, q.Need, "parameter %s of %s needs %s", q.Name(), consumer, TypeString(q.Need))
+		}
+		typ := q.Var.Type()
+		switch {
+		case everyType:
+			a.checkType(q.Pos, typ, "parameter %s of %s has type %s", q.Name(), consumer, TypeString(typ))
+		case q.Arg:
+			a.checkType(q.Pos, typ, "parameter %s of %s, marked with //newman:arg, has type %s", q.Name(), consumer, TypeString(typ))
 		}
 	}
 }

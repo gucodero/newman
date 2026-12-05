@@ -1,0 +1,137 @@
+package depgraph
+
+import (
+	"fmt"
+	"go/token"
+	"go/types"
+	"strings"
+
+	"github.com/dominikbraun/graph"
+
+	"github.com/gucodero/newman/internal/analysis"
+)
+
+// reportMissing reports that parameter q needs a module that does not
+// exist: of type q.Need, with the identifier q.Inject.
+func (b *builder) reportMissing(q analysis.Param, consumer string) {
+	t, ident := q.Need, q.Inject
+	pos := q.Pos
+	want := analysis.TypeString(t)
+	name := q.Label()
+	if q.Deferred {
+		name += " (" + analysis.TypeString(q.Var.Type()) + ")"
+	}
+	named := b.namedOf(t)
+	idents := make([]string, len(named))
+	for i, p := range named {
+		idents[i] = p.Named
+	}
+
+	if ident != "" {
+		d := b.diags.Errorf(pos, "no provider for %s named %q, required by parameter %s of %s", want, ident, name, consumer)
+		if len(idents) > 0 {
+			d.Details = append(d.Details, fmt.Sprintf("named providers of %s: %s", want, strings.Join(idents, ", ")))
+		}
+		if b.lookup(t, "") >= 0 {
+			d.Details = append(d.Details, fmt.Sprintf("%s also has a default provider; remove %s from //newman:inject to use it", want, name))
+		}
+		d.Details = append(d.Details, fmt.Sprintf("declare a constructor that returns %s with //newman:named %s above it", want, ident))
+		return
+	}
+	if len(named) > 0 {
+		d := b.diags.Errorf(pos, "no default provider for %s, required by parameter %s of %s", want, name, consumer)
+		d.Details = append(d.Details,
+			fmt.Sprintf("%s has named providers %s: choose one with //newman:inject %s=<name>", want, strings.Join(idents, ", "), name),
+			fmt.Sprintf("or declare a constructor that returns %s without //newman:named", want))
+		return
+	}
+
+	d := b.diags.Errorf(pos, "no provider for %s, required by parameter %s of %s", want, name, consumer)
+	for _, p := range b.providers {
+		switch {
+		case isPointerTo(t, p.Type) || isPointerTo(p.Type, t):
+			d.Details = append(d.Details, fmt.Sprintf("hint: %s provides %s; did you mean that type?", p.Name(), p.TypeString()))
+		case types.IsInterface(t) && p.Kind() == analysis.KindConstructor && types.AssignableTo(p.Type, t):
+			// Only a constructor can take //newman:bind.
+			d.Details = append(d.Details, fmt.Sprintf("hint: %s provides %s, which implements %s; add //newman:bind %s above it",
+				p.Name(), p.TypeString(), want, types.TypeString(t, relativeTo(p.Func.Pkg()))))
+		}
+	}
+	d.Details = append(d.Details, fmt.Sprintf("declare a constructor New<Name>Factory or New<Name>Singleton that returns %s", want))
+}
+
+// reportCycle is called when the edge from -> to was rejected because to
+// already reaches from. The cycle is from -> to -> ... -> from.
+func (b *builder) reportCycle(from, to int) {
+	cycle := []int{from}
+	if from == to {
+		cycle = append(cycle, from)
+	} else {
+		path, err := graph.ShortestPath(b.dag, to, from)
+		if err != nil {
+			path = []int{to, from}
+		}
+		cycle = append(cycle, path...)
+	}
+	key := canonicalCycle(cycle)
+	if b.cycles[key] {
+		return
+	}
+	b.cycles[key] = true
+
+	d := b.diags.Errorf(b.pos(from), "circular dependency detected")
+	for i, id := range cycle {
+		prefix := "   "
+		if i > 0 {
+			prefix = "-> "
+		}
+		d.Details = append(d.Details, prefix+b.label(id))
+	}
+}
+
+// canonicalCycle returns a key identifying a cycle regardless of the vertex
+// it starts from.
+func canonicalCycle(cycle []int) string {
+	ring := cycle[:len(cycle)-1]
+	start := 0
+	for i, v := range ring {
+		if v < ring[start] {
+			start = i
+		}
+	}
+	var sb strings.Builder
+	for i := range ring {
+		fmt.Fprintf(&sb, "%d,", ring[(start+i)%len(ring)])
+	}
+	return sb.String()
+}
+
+func (b *builder) label(id int) string {
+	if id == b.appID {
+		return analysis.ApplicationName
+	}
+	return b.providers[id].Describe()
+}
+
+func (b *builder) pos(id int) token.Position {
+	if id == b.appID {
+		return b.prog.Application.Pos
+	}
+	return b.providers[id].Pos
+}
+
+// relativeTo qualifies types with package names, except those of pkg: the
+// way code in pkg spells them.
+func relativeTo(pkg *types.Package) types.Qualifier {
+	return func(p *types.Package) string {
+		if p == pkg {
+			return ""
+		}
+		return p.Name()
+	}
+}
+
+func isPointerTo(ptr, elem types.Type) bool {
+	p, ok := ptr.(*types.Pointer)
+	return ok && types.Identical(p.Elem(), elem)
+}

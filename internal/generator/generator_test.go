@@ -347,79 +347,51 @@ func TestGenerateErrors(t *testing.T) {
 	}
 }
 
-// TestCloseRuns runs the closers fixture with the generated file overlaid: its
-// main reports what runApp and newmanClose closed.
-func TestCloseRuns(t *testing.T) {
+// TestFixturesRun runs fixtures with their generated file overlaid: each
+// main exercises the generated code and prints what happened.
+func TestFixturesRun(t *testing.T) {
 	if testing.Short() {
-		t.Skip("builds and runs a program")
+		t.Skip("builds and runs programs")
 	}
-	dir, err := filepath.Abs(fixture("closers"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	res, err := Run(Config{Dir: dir, Patterns: []string{"./..."}})
-	if err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-	for _, unwanted := range []string{"configSingletonLazy.Reset", "oddSingletonLazy.Reset", "counterSingletonLazy.Reset", "Session"} {
-		if strings.Contains(src(res, "func (m *newmanModules) close()"), unwanted) {
-			t.Errorf("close must not touch %s:\n%s", unwanted, res.Source)
-		}
-	}
-	out := runWithGenerated(t, dir, res)
-	want := `closed: [cache repo db]
+	for _, tt := range []struct {
+		fixture string
+		want    string
+		check   func(t *testing.T, res *Result) // optional checks of the source
+	}{
+		{
+			// What runApp and newmanClose closed.
+			fixture: "closers",
+			want: `closed: [cache repo db]
 error: newman: closing main.NewDBSingleton: db already closed true
 config kept: true users rebuilt: true
 second close: newman: closing main.NewDBSingleton: db already closed [db]
-`
-	if out != want {
-		t.Errorf("output:\n%s\nwant:\n%s", out, want)
-	}
-}
-
-// TestReplaceRuns runs the replace fixture with the generated file overlaid:
-// its main replaces a singleton that was already built and a factory that
-// another factory inlines, then checks runApp, the dependents and the
-// cleanup.
-func TestReplaceRuns(t *testing.T) {
-	if testing.Short() {
-		t.Skip("builds and runs a program")
-	}
-	dir, err := filepath.Abs(fixture("replace"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	res, err := Run(Config{Dir: dir, Patterns: []string{"./..."}})
-	if err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-	want := `real: new db; app: c=real a/real db svc=real a; close real db
+`,
+			check: func(t *testing.T, res *Result) {
+				for _, unwanted := range []string{"configSingletonLazy.Reset", "oddSingletonLazy.Reset", "counterSingletonLazy.Reset", "Session"} {
+					if strings.Contains(src(res, "func (m *newmanModules) close()"), unwanted) {
+						t.Errorf("close must not touch %s:\n%s", unwanted, res.Source)
+					}
+				}
+			},
+		},
+		{
+			// Replaces a singleton that was already built and a factory
+			// that another factory inlines, then checks runApp, the
+			// dependents and the cleanup.
+			fixture: "replace",
+			want: `real: new db; app: c=real a/real db svc=real a; close real db
 replace: new db; close real db
 run twice: app: c=fake a/fake db svc=fake a; app: c=fake a/fake db svc=fake a
 end: 
 restored: new db; app: c=real a/real db svc=real a; close real db
-`
-	if out := runWithGenerated(t, dir, res); out != want {
-		t.Errorf("output:\n%s\nwant:\n%s", out, want)
-	}
-}
-
-// TestScopesRun runs the scopes fixture with the generated file overlaid: its
-// main begins scopes and checks what they share, what End closes and with
-// which result, a construction error and a replaced scoped module.
-func TestScopesRun(t *testing.T) {
-	if testing.Short() {
-		t.Skip("builds and runs a program")
-	}
-	dir, err := filepath.Abs(fixture("scopes"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	res, err := Run(Config{Dir: dir, Patterns: []string{"./..."}})
-	if err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-	want := `app: new db; app
+`,
+		},
+		{
+			// Begins scopes and checks what they share, what End closes and
+			// with which result, a construction error and a replaced scoped
+			// module.
+			fixture: "scopes",
+			want: `app: new db; app
 request a: begin a; same tx: true, same service: true, id: a; audit a; commit a; end: <nil>; end again: <nil>
 request b fails: begin b; audit b; rollback b; end: handler failed
 newman: closing main.NewTxScoped: rollback failed
@@ -427,45 +399,49 @@ request bad: resolve: newman: main.NewTxScoped: no tx; end: newman: main.NewTxSc
 unused scope: end: <nil>
 replaced tx: fake tx; tx: fake; audit d; commit fake; end: <nil>
 restored: begin e; commit e; end: <nil>
-`
-	if out := runWithGenerated(t, dir, res); out != want {
-		t.Errorf("output:\n%s\nwant:\n%s", out, want)
-	}
-}
-
-// TestExtrasRun runs the fixtures of //newman:eager, //newman:bind,
-// //newman:arg and newman.All with the generated file overlaid.
-func TestExtrasRun(t *testing.T) {
-	if testing.Short() {
-		t.Skip("builds and runs programs")
-	}
-	for fixture, want := range map[string]string{
-		"eager": `run: new config; new db; new metrics; app; close db; err: <nil>
+`,
+		},
+		{
+			fixture: "eager",
+			want: `run: new config; new db; new metrics; app; close db; err: <nil>
 db fails: err: newman: main.NewDBSingleton: unreachable
 `,
-		// The bound modules share the singleton, closed once; each can be
-		// replaced on its own, also for a provider.
-		"bind": `run: new sql; new mem; app: sql:a mem:b 1 same: true; close sql
+		},
+		{
+			// The bound modules share the singleton, closed once; each can
+			// be replaced on its own, also for a provider.
+			fixture: "bind",
+			want: `run: new sql; new mem; app: sql:a mem:b 1 same: true; close sql
 container: new sql; new mem; sql:x mem:y singleton factory
 replaced: new mem; fake:a 99 report 99 sql:z
 restored: new mem; sql:a; close sql
 `,
-		"args": `run: new db; app: db/ana@eu#1 db/bob@us#2 Dear Ana; error: newman: main.NewReportFactory: no user
+		},
+		{
+			fixture: "args",
+			want: `run: new db; app: db/ana@eu#1 db/bob@us#2 Dear Ana; error: newman: main.NewReportFactory: no user
 container: db/cy@ap#4 Dear Cy has report: false
 replaced: fake/dan@eu#0
 restored: db/eve@eu#5
 `,
-		"scopeextras": `steps: tx a, audit of tx a; report page 2 of tx a; same tx: true
+		},
+		{
+			fixture: "scopeextras",
+			want: `steps: tx a, audit of tx a; report page 2 of tx a; same tx: true
 end: <nil>
 `,
-		"collections": `run: new home; new users; app: / /admin#1 /health /users /admin#2; plugins: 0 nil: true
+		},
+		{
+			fixture: "collections",
+			want: `run: new home; new users; app: / /admin#1 /health /users /admin#2; plugins: 0 nil: true
 container: 4 routes, last /users
 replaced: / /fake /health /users /fake
 `,
+		},
 	} {
-		t.Run(fixture, func(t *testing.T) {
+		t.Run(tt.fixture, func(t *testing.T) {
 			t.Parallel()
-			dir, err := filepath.Abs(filepath.Join("testdata", fixture))
+			dir, err := filepath.Abs(fixture(tt.fixture))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -473,8 +449,11 @@ replaced: / /fake /health /users /fake
 			if err != nil {
 				t.Fatalf("Run: %v", err)
 			}
-			if out := runWithGenerated(t, dir, res); out != want {
-				t.Errorf("output:\n%s\nwant:\n%s", out, want)
+			if tt.check != nil {
+				tt.check(t, res)
+			}
+			if out := runWithGenerated(t, dir, res); out != tt.want {
+				t.Errorf("output:\n%s\nwant:\n%s", out, tt.want)
 			}
 		})
 	}

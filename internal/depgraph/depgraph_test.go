@@ -252,7 +252,7 @@ func TestExtras(t *testing.T) {
 			t.Fatalf("Build(%s) failed:\n%s", fixture, diags)
 		}
 		for _, p := range g.Order {
-			if p.Bound == nil && p.Elem == nil && len(p.ArgTypes) == 0 {
+			if p.Kind() == analysis.KindConstructor && !p.TakesArgs() {
 				continue
 			}
 			var deps []string
@@ -309,9 +309,13 @@ func TestExtraErrors(t *testing.T) {
 		"newman.All[*main.Report] cannot hold",
 		"circular dependency detected",
 		"add //newman:bind Store above it",
+		"no provider for any, required by parameter x of main.NewGSingleton",
 	} {
 		if !strings.Contains(out, w) {
 			t.Errorf("diagnostics miss %q:\n%s", w, out)
 		}
+	}
+	if strings.Contains(out, "newman.All provides") {
+		t.Errorf("a collection is hinted as a constructor to bind:\n%s", out)
 	}
 }

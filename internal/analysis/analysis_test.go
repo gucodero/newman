@@ -265,7 +265,7 @@ func TestLoadReadsDirectives(t *testing.T) {
 	}
 	var got []string
 	for _, p := range prog.Providers {
-		got = append(got, fmt.Sprintf("%s=%s%v", p.Name(), p.KeyString(), p.Inject))
+		got = append(got, fmt.Sprintf("%s=%s%v", p.Name(), p.KeyString(), injects(p.Params)))
 	}
 	want := []string{
 		`main.NewAnalyticsDBFactory=*main.DB named "analytics"[]`,
@@ -278,11 +278,11 @@ func TestLoadReadsDirectives(t *testing.T) {
 	}
 	// The analytics factory takes the default *DB: one empty entry.
 	for _, p := range prog.Providers {
-		if p.Name() == "main.NewAnalyticsDBFactory" && (len(p.Inject) != 1 || p.Inject[0] != "") {
-			t.Errorf("NewAnalyticsDBFactory inject = %q", p.Inject)
+		if inj := injects(p.Params); p.Name() == "main.NewAnalyticsDBFactory" && (len(inj) != 1 || inj[0] != "") {
+			t.Errorf("NewAnalyticsDBFactory inject = %q", inj)
 		}
 	}
-	if app := prog.Application; app == nil || strings.Join(app.Inject, ",") != ",analytics,replica" {
+	if app := prog.Application; app == nil || strings.Join(injects(app.Params), ",") != ",analytics,replica" {
 		t.Errorf("application inject = %v", prog.Application)
 	}
 }
@@ -405,8 +405,12 @@ func TestLoadReadsExtras(t *testing.T) {
 			if p.Bound != nil {
 				line += fmt.Sprintf(" bound to %s at line %d", p.Bound.TypeString(), p.Pos.Line)
 			}
-			if len(p.ArgTypes) > 0 {
-				line += fmt.Sprintf(" args %s deps %s", typeStrings(p.ArgTypes), typeStrings(p.DepTypes))
+			if p.TakesArgs() {
+				needs := make([]types.Type, len(p.Params))
+				for i, q := range p.Params {
+					needs[i] = q.Need
+				}
+				line += fmt.Sprintf(" args %s deps %s", typeStrings(p.ArgTypes()), typeStrings(needs))
 			}
 			got = append(got, line)
 		}
@@ -450,9 +454,9 @@ func TestProvidedAndCollectedType(t *testing.T) {
 			if p.Name() != "main.NewHandlerSingleton" && p.Name() != "main.NewRouterFactory" {
 				continue
 			}
-			for i, v := range p.Params {
-				line := fmt.Sprintf("%s: needs %s deferred %t args %s", v.Name(), TypeString(p.DepTypes[i]), p.Deferred[i], typeStrings(p.DeferredArgs[i]))
-				if elem, ok := CollectedType(p.DepTypes[i]); ok {
+			for _, q := range p.Params {
+				line := fmt.Sprintf("%s: needs %s deferred %t args %s", q.Name(), TypeString(q.Need), q.Deferred, typeStrings(q.ProviderArgs))
+				if elem, ok := CollectedType(q.Need); ok {
 					line += " collects " + TypeString(elem)
 				}
 				got = append(got, line)
@@ -474,6 +478,15 @@ func TestProvidedAndCollectedType(t *testing.T) {
 	if _, ok := CollectedType(types.NewSlice(types.Typ[types.Int])); ok {
 		t.Error("[]int is not newman.All")
 	}
+}
+
+// injects lists the //newman:inject identifier of each parameter.
+func injects(params []Param) []string {
+	out := make([]string, len(params))
+	for i, q := range params {
+		out[i] = q.Inject
+	}
+	return out
 }
 
 func typeStrings(ts []types.Type) string {

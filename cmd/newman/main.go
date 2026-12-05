@@ -6,10 +6,12 @@
 //	newman [flags] [packages]
 //
 // It scans the packages (default ".") for constructors named
-// New<Name>Factory and New<Name>Singleton and for a NewmanApplication
-// function, validates the dependency graph and writes newman_gen.go next to
-// NewmanApplication. Problems are reported compiler-style and make the
-// command exit with status 1.
+// New<Name>Factory, New<Name>Singleton and New<Name>Scoped, their //newman:
+// directives (named, inject, eager, bind, arg), a NewmanApplication function
+// and a NewmanScope declaration, validates the dependency graph and writes
+// newman_gen.go next to NewmanApplication. Problems are reported
+// compiler-style and make the command exit with status 1. The README
+// describes the conventions in full.
 //
 // The usual way to run it is a go:generate directive in the main package:
 //
@@ -87,11 +89,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	if *dot != "" {
-		var buf bytes.Buffer
-		if err := res.Graph.WriteDOT(&buf); err == nil {
-			err = os.WriteFile(*dot, buf.Bytes(), 0o644)
-		}
-		if err != nil {
+		if err := writeDOT(res, *dot); err != nil {
 			fmt.Fprintln(stderr, "newman: writing DOT graph:", err)
 			return 1
 		}
@@ -106,25 +104,40 @@ func run(args []string, stdout, stderr io.Writer) int {
 		_, _ = stdout.Write(res.Source)
 		return 0
 	case *check:
-		current, err := os.ReadFile(res.Path)
-		switch {
-		case errors.Is(err, iofs.ErrNotExist):
-			fmt.Fprintf(stderr, "newman: %s does not exist; run go generate\n", rel)
-			return 1
-		case err != nil:
-			fmt.Fprintln(stderr, "newman:", err)
-			return 1
-		case !bytes.Equal(current, res.Source):
-			fmt.Fprintf(stderr, "newman: %s is out of date; run go generate\n", rel)
-			return 1
-		}
-		fmt.Fprintf(stderr, "newman: %s is up to date (%d modules)\n", rel, len(res.Graph.Order))
-		return 0
+		return checkUpToDate(res, rel, stderr)
 	}
 	if err := res.Write(); err != nil {
 		fmt.Fprintln(stderr, "newman:", err)
 		return 1
 	}
 	fmt.Fprintf(stderr, "newman: wrote %s (%d modules)\n", rel, len(res.Graph.Order))
+	return 0
+}
+
+// writeDOT writes the dependency graph to path in Graphviz DOT format.
+func writeDOT(res *generator.Result, path string) error {
+	var buf bytes.Buffer
+	if err := res.Graph.WriteDOT(&buf); err != nil {
+		return err
+	}
+	return os.WriteFile(path, buf.Bytes(), 0o644)
+}
+
+// checkUpToDate implements -check: it returns the exit status, 0 if the
+// generated file, shown as rel, holds what newman would write.
+func checkUpToDate(res *generator.Result, rel string, stderr io.Writer) int {
+	current, err := os.ReadFile(res.Path)
+	switch {
+	case errors.Is(err, iofs.ErrNotExist):
+		fmt.Fprintf(stderr, "newman: %s does not exist; run go generate\n", rel)
+		return 1
+	case err != nil:
+		fmt.Fprintln(stderr, "newman:", err)
+		return 1
+	case !bytes.Equal(current, res.Source):
+		fmt.Fprintf(stderr, "newman: %s is out of date; run go generate\n", rel)
+		return 1
+	}
+	fmt.Fprintf(stderr, "newman: %s is up to date (%d modules)\n", rel, len(res.Graph.Order))
 	return 0
 }
