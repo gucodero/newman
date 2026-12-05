@@ -8,8 +8,8 @@
 //     their dependencies and writes a newman_gen.go file that wires everything
 //     together without reflection.
 //   - This small runtime package, used by the generated code, which provides a
-//     thread-safe lazy holder ([Lazy]) and a typed service container
-//     ([Container], [Resolve]).
+//     thread-safe lazy holder ([Lazy]), [Provider] and a typed service
+//     container ([Container], [Resolve]) for lookups decided at run time.
 //
 // # Conventions
 //
@@ -34,6 +34,15 @@
 //		}
 //	}
 //
+// # Providers
+//
+// A parameter of type [Provider][T] depends on T but receives a function that
+// resolves the module when called: a new value per call for a factory, the
+// same instance for a singleton. It lets a singleton create per-request values
+// without a container, and is the preferred way to get values after start-up:
+//
+//	func NewHandlerSingleton(newReport newman.Provider[*Report]) *Handler
+//
 // # Several instances of a type
 //
 // A type has at most one default constructor plus any number of named ones,
@@ -47,16 +56,7 @@
 //	//newman:inject db=replica
 //	func NewReportFactory(db *sql.DB) *Report
 //
-// At run time, named modules are resolved with [ResolveNamed].
-//
-// # Providers
-//
-// A parameter of type [Provider][T] depends on T but receives a function that
-// resolves the module when called: a new value per call for a factory, the
-// same instance for a singleton. It lets a singleton create per-request values
-// without a container:
-//
-//	func NewHandlerSingleton(newReport newman.Provider[*Report]) *Handler
+// When the name is only known at run time, resolve it with [ResolveNamed].
 //
 // # Generating
 //
@@ -68,11 +68,14 @@
 // providers are reported with file:line:column positions when the generator
 // runs, before the program is ever compiled.
 //
-// # Resolving by type
+// # Resolving at run time
 //
-// Besides runApp, the generated newmanContainer function returns a
-// [*Container] where every module is registered lazily, so any module can be
-// resolved by type:
+// For what is only known when the program runs (choosing a named instance
+// from configuration, introspection, a framework that asks for values by
+// type), the generated newmanContainer function returns a [*Container] where
+// every module is registered lazily:
 //
-//	svc, err := newman.Resolve[*UserService](newmanContainer())
+//	db, err := newman.ResolveNamed[*sql.DB](newmanContainer(), cfg.Region)
+//
+// A program that never calls newmanContainer does not link the container.
 package newman

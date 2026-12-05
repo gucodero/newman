@@ -9,19 +9,25 @@ Inyector de dependencias para Go basado en **convención de nombres** y
   con posiciones `archivo:línea:columna`.
 - Genera el cableado en `newman_gen.go`: los singletons son **lazy** y el
   entry point `runApp(NewmanApplication)` resuelve todo **sin reflection**.
-- Además, cualquier módulo se puede resolver por tipo con `newman.Resolve[T]`.
+- Un constructor puede pedir un **`newman.Provider[T]`** en vez de un `T`:
+  recibe una función que resuelve el módulo cuando la llama. Así un singleton
+  crea un objeto nuevo en cada petición sin buscar nada en runtime.
 - Un tipo puede tener **varias instancias**: una por defecto y otras con un
   identificador (`//newman:named replica`), que los consumidores eligen con
   `//newman:inject db=replica`.
-- Un constructor puede pedir un **`newman.Provider[T]`** en vez de un `T`:
-  recibe una función que resuelve el módulo cuando la llama, por ejemplo un
-  singleton que necesita un objeto nuevo en cada petición, sin container.
+- Para lo que se decide en runtime (elegir una instancia según la
+  configuración, introspección, registro a mano) existe además un
+  [container](#el-container-en-runtime) con `newman.Resolve[T]`. Si no lo usas,
+  no llega a tu binario.
 
 ```go
 func NewDBSingleton(cfg *Config) (*sql.DB, error)          // una sola instancia, creada al primer uso
 func NewUserServiceFactory(db *sql.DB) *UserService        // instancia nueva en cada resolución
 
-func NewmanApplication(svc *UserService) error { ... }     // tu aplicación
+// un singleton que crea un *UserService por petición
+func NewHandlerSingleton(newSvc newman.Provider[*UserService]) *Handler
+
+func NewmanApplication(h *Handler) error { ... }           // tu aplicación
 
 func main() {
 	if err := runApp(NewmanApplication); err != nil {        // generado por newman
@@ -36,15 +42,14 @@ func main() {
 - [Inicio rápido](#inicio-rápido)
 - [Convenciones](#convenciones)
 - [Factory vs Singleton](#factory-vs-singleton)
-- [Varias instancias del mismo tipo](#varias-instancias-del-mismo-tipo)
 - [Providers: resolver cuando se necesita](#providers-resolver-cuando-se-necesita)
+- [Varias instancias del mismo tipo](#varias-instancias-del-mismo-tipo)
 - [Entry point: NewmanApplication y runApp](#entry-point-newmanapplication-y-runapp)
-- [Resolver por tipo: newman.Resolve](#resolver-por-tipo-newmanresolve)
 - [Errores detectados en generación](#errores-detectados-en-generación)
 - [Errores en tiempo de ejecución](#errores-en-tiempo-de-ejecución)
 - [CLI](#cli)
 - [El código generado](#el-código-generado)
-- [Uso manual del container](#uso-manual-del-container)
+- [El container en runtime](#el-container-en-runtime)
 - [Reglas y limitaciones](#reglas-y-limitaciones)
 - [Arquitectura](#arquitectura)
 - [Ejemplos y pruebas](#ejemplos-y-pruebas)
@@ -157,7 +162,8 @@ Detalles:
 | Concurrencia | — | Thread-safe: construcciones concurrentes esperan a la primera; ya construido, leerlo no toma ningún lock |
 | Si el constructor falla | Se devuelve el error | Se devuelve el error y **no se cachea**: el siguiente intento reintenta. Las llamadas que estaban esperando esa construcción reciben el mismo error en vez de reintentar una tras otra |
 
-Nada se construye al arrancar: crear el container sólo registra los módulos.
+Nada se construye al arrancar: cada módulo se construye la primera vez que
+alguien lo pide.
 Un singleton que depende de una factory recibe **una** instancia de esa factory
 para toda su vida; newman lo avisa con un *warning* (dependencia cautiva):
 
@@ -168,78 +174,6 @@ main.go:9:6: newman: warning: singleton main.NewCacheSingleton depends on factor
 
 Si el singleton necesita un valor nuevo cada vez, pide un
 [`newman.Provider`](#providers-resolver-cuando-se-necesita) de la factory.
-
-## Varias instancias del mismo tipo
-
-Un tipo tiene **como máximo un** constructor por defecto y **cero o más** con
-identificador. El identificador se declara con la directiva `//newman:named`,
-en el comentario justo encima del constructor (sin línea en blanco, como
-`//go:generate`):
-
-```go
-func NewDBSingleton(cfg *Config) (*sql.DB, error)          // *sql.DB por defecto
-
-//newman:named replica
-func NewReplicaDBSingleton(cfg *Config) (*sql.DB, error)   // *sql.DB "replica"
-
-//newman:named analytics
-func NewAnalyticsDBFactory(cfg *Config) (*sql.DB, error)   // *sql.DB "analytics"
-```
-
-**Al generar**, un parámetro recibe la instancia por defecto de su tipo, salvo
-que el consumidor elija otra con `//newman:inject <parámetro>=<identificador>`.
-Sirve en constructores y en `NewmanApplication`; se pueden poner varios pares
-en una línea o varias líneas:
-
-```go
-//newman:inject read=replica
-func NewReportFactory(main *sql.DB, read *sql.DB) *Report   // main: por defecto; read: replica
-
-//newman:inject src=replica dst=analytics
-func NewmanApplication(src, dst *sql.DB) error
-```
-
-La elección se resuelve al generar: el código generado llama directo al método
-del constructor elegido, sin buscar nada en runtime.
-
-**En runtime**, con el container:
-
-```go
-replica, err := newman.ResolveNamed[*sql.DB](c, "replica")
-newman.MustResolveNamed[*sql.DB](c, "replica")
-newman.HasNamed[*sql.DB](c, "analytics")   // true, no construye nada
-newman.Names[*sql.DB](c)                   // [analytics replica]
-newman.Resolve[*sql.DB](c)                 // sólo la instancia por defecto
-```
-
-Reglas:
-
-- El identificador empieza con una letra y sigue con letras, dígitos, `_`, `-`
-  o `.` (`replica`, `eu-west`, `db.read`). Distingue mayúsculas.
-- Cada par tipo + identificador tiene un solo constructor. El mismo
-  identificador puede repetirse en tipos distintos.
-- `//newman:named` sólo va sobre constructores; `//newman:inject`, sobre
-  constructores y `NewmanApplication`. Los parámetros se nombran por su nombre,
-  así que un parámetro sin nombre (`_`) no se puede elegir.
-- Factory y singleton funcionan igual con o sin identificador.
-
-Errores que detecta `go generate`:
-
-```
-main.go:19:24: newman: no default provider for *main.DB, required by parameter db of main.NewServiceFactory
-	*main.DB has named providers replica: choose one with //newman:inject db=<name>
-	or declare a constructor that returns *main.DB without //newman:named
-main.go:22:23: newman: no provider for *main.Cache named "hot", required by parameter c of main.NewWorkerFactory
-	*main.Cache also has a default provider; remove c from //newman:inject to use it
-	declare a constructor that returns *main.Cache with //newman:named hot above it
-main.go:10:1: newman: unknown directive //newman:nmed; did you mean //newman:named?
-main.go:19:1: newman: //newman:named must be in the doc comment of a function, right above it (no blank line in between)
-main.go:26:1: newman: //newman:inject refers to parameter x; constructor main.NewEFactory has parameters a
-```
-
-También: identificadores duplicados o inválidos, directivas mal formadas,
-`// newman:named` con espacio (Go no lo trata como directiva) y directivas
-sobre funciones que no son constructores.
 
 ## Providers: resolver cuando se necesita
 
@@ -282,6 +216,13 @@ dependencia cautiva de arriba). Con él:
 - `//newman:inject` también elige instancias con identificador para un
   provider, y `NewmanApplication` también puede recibir providers.
 
+Es la forma recomendada de obtener valores **después** de arrancar: en vez de
+pasar `newmanContainer()` a un handler para hacer `newman.Resolve` en cada
+petición, pídele un provider. Las dependencias quedan en la firma del
+constructor, se validan al generar y no se busca nada por tipo. El
+[container](#el-container-en-runtime) queda para lo que no se sabe hasta
+ejecutar el programa.
+
 Reglas:
 
 - Un constructor no puede **devolver** un `newman.Provider[T]`: los providers
@@ -290,6 +231,80 @@ Reglas:
   lo recibe construiría el ciclo de todas formas.
 - En el grafo DOT (`-dot`), las dependencias a través de un provider se
   dibujan punteadas.
+
+## Varias instancias del mismo tipo
+
+Un tipo tiene **como máximo un** constructor por defecto y **cero o más** con
+identificador. El identificador se declara con la directiva `//newman:named`,
+en el comentario justo encima del constructor (sin línea en blanco, como
+`//go:generate`):
+
+```go
+func NewDBSingleton(cfg *Config) (*sql.DB, error)          // *sql.DB por defecto
+
+//newman:named replica
+func NewReplicaDBSingleton(cfg *Config) (*sql.DB, error)   // *sql.DB "replica"
+
+//newman:named analytics
+func NewAnalyticsDBFactory(cfg *Config) (*sql.DB, error)   // *sql.DB "analytics"
+```
+
+**Al generar**, un parámetro recibe la instancia por defecto de su tipo, salvo
+que el consumidor elija otra con `//newman:inject <parámetro>=<identificador>`.
+Sirve en constructores y en `NewmanApplication`; se pueden poner varios pares
+en una línea o varias líneas:
+
+```go
+//newman:inject read=replica
+func NewReportFactory(main *sql.DB, read *sql.DB) *Report   // main: por defecto; read: replica
+
+//newman:inject src=replica dst=analytics
+func NewmanApplication(src, dst *sql.DB) error
+```
+
+La elección se resuelve al generar: el código generado llama directo al método
+del constructor elegido, sin buscar nada en runtime.
+
+Un `newman.Provider` también puede elegir una instancia con
+`//newman:inject`. Si la instancia solo se conoce al ejecutar (por ejemplo,
+viene de la configuración), usa el [container](#el-container-en-runtime):
+
+```go
+replica, err := newman.ResolveNamed[*sql.DB](c, cfg.ReadDB)
+newman.MustResolveNamed[*sql.DB](c, "replica")
+newman.HasNamed[*sql.DB](c, "analytics")   // true, no construye nada
+newman.Names[*sql.DB](c)                   // [analytics replica]
+newman.Resolve[*sql.DB](c)                 // sólo la instancia por defecto
+```
+
+Reglas:
+
+- El identificador empieza con una letra y sigue con letras, dígitos, `_`, `-`
+  o `.` (`replica`, `eu-west`, `db.read`). Distingue mayúsculas.
+- Cada par tipo + identificador tiene un solo constructor. El mismo
+  identificador puede repetirse en tipos distintos.
+- `//newman:named` sólo va sobre constructores; `//newman:inject`, sobre
+  constructores y `NewmanApplication`. Los parámetros se nombran por su nombre,
+  así que un parámetro sin nombre (`_`) no se puede elegir.
+- Factory y singleton funcionan igual con o sin identificador.
+
+Errores que detecta `go generate`:
+
+```
+main.go:19:24: newman: no default provider for *main.DB, required by parameter db of main.NewServiceFactory
+	*main.DB has named providers replica: choose one with //newman:inject db=<name>
+	or declare a constructor that returns *main.DB without //newman:named
+main.go:22:23: newman: no provider for *main.Cache named "hot", required by parameter c of main.NewWorkerFactory
+	*main.Cache also has a default provider; remove c from //newman:inject to use it
+	declare a constructor that returns *main.Cache with //newman:named hot above it
+main.go:10:1: newman: unknown directive //newman:nmed; did you mean //newman:named?
+main.go:19:1: newman: //newman:named must be in the doc comment of a function, right above it (no blank line in between)
+main.go:26:1: newman: //newman:inject refers to parameter x; constructor main.NewEFactory has parameters a
+```
+
+También: identificadores duplicados o inválidos, directivas mal formadas,
+`// newman:named` con espacio (Go no lo trata como directiva) y directivas
+sobre funciones que no son constructores.
 
 ## Entry point: NewmanApplication y runApp
 
@@ -314,43 +329,6 @@ err := runApp(func(srv *http.Server, r *service.Report) error {
 	// srv y r vienen completamente construidos
 	return nil
 })
-```
-
-## Resolver por tipo: newman.Resolve
-
-`newmanContainer()` (generado) devuelve un `*newman.Container` con todos los
-módulos. Todo es lazy:
-
-- El container se crea en la primera llamada (`sync.OnceValue`).
-- Los módulos se registran en la primera búsqueda (`Resolve`, `Has`,
-  `Names`…). Un programa que solo usa `runApp` nunca los registra, y
-  obtener el container al arrancar para pasarlo a los handlers tampoco
-  registra nada.
-- Cada módulo se construye recién cuando se resuelve.
-
-```go
-c := newmanContainer()
-
-db, err := newman.Resolve[database.DB](c)     // interfaces: usa el tipo de la interfaz
-svc := newman.MustResolve[*service.Report](c) // panic si falla
-
-newman.Has[*service.Report](c)                 // true, no construye nada
-newman.ScopeOf[*service.Report](c)             // newman.ScopeFactory, true
-
-replica := newman.MustResolveNamed[database.DB](c, "replica") // instancia con identificador
-```
-
-`Resolve` usa reflection **sólo** para buscar el tipo en el mapa
-(`reflect.TypeFor[T]()`); el proveedor se invoca como función tipada
-`func() (T, error)`. Los módulos resueltos por `Resolve` y por `runApp` son los
-mismos: un singleton es la misma instancia por ambos caminos. Después de crear
-el container, las búsquedas no toman ningún lock, así que escalan con los
-núcleos.
-
-Si el tipo no está registrado, el error envuelve `newman.ErrNotRegistered`:
-
-```go
-if errors.Is(err, newman.ErrNotRegistered) { ... }
 ```
 
 ## Errores detectados en generación
@@ -521,9 +499,66 @@ func (m *newmanModules) userServiceFactory() (out *UserService, err error) {
 - La restricción `//go:build !newmangen` excluye el archivo generado del
   análisis: un `newman_gen.go` desactualizado nunca impide regenerar.
 
-## Uso manual del container
+## El container en runtime
 
-El runtime puede usarse sin el generador:
+`runApp` y los providers cablean la aplicación entera sin buscar nada en
+runtime. El container (`*newman.Container`) es para lo que **no se sabe al
+generar**:
+
+| Necesidad | Cómo |
+|---|---|
+| Elegir una instancia según la configuración, el tenant o la región | `newman.ResolveNamed[T](c, cfg.Region)` |
+| Saber qué hay registrado y con qué alcance (diagnóstico, health checks) | `Has`, `ScopeOf`, `Names`, `c.Types()` |
+| Pruebas o código fuera del grafo que necesitan un módulo suelto | `newman.Resolve[T](c)` |
+| Integrarse con un framework que pide dependencias por tipo | `newman.Resolve[T](c)` |
+| Usar el runtime sin el generador | [Registro a mano](#sin-el-generador) |
+
+Para todo lo demás, prefiere un parámetro del constructor o un
+[`newman.Provider`](#providers-resolver-cuando-se-necesita): las dependencias se
+validan al generar y no hay búsqueda por tipo.
+
+**No cuesta nada si no lo usas.** Si tu programa nunca llama a
+`newmanContainer()`, el linker elimina el container y `Resolve` del binario.
+
+### Desde el código generado
+
+`newmanContainer()` (generado) devuelve un `*newman.Container` con todos los
+módulos. Todo es lazy:
+
+- El container se crea en la primera llamada (`sync.Once`).
+- Los módulos se registran en la primera búsqueda (`Resolve`, `Has`,
+  `Names`…). Un programa que solo usa `runApp` nunca los registra, y
+  obtener el container al arrancar para pasarlo a otro paquete tampoco
+  registra nada.
+- Cada módulo se construye recién cuando se resuelve.
+
+```go
+c := newmanContainer()
+
+db := newman.MustResolveNamed[database.DB](c, cfg.Region) // instancia elegida en runtime
+svc, err := newman.Resolve[*service.Report](c)            // interfaces: usa el tipo de la interfaz
+
+newman.Has[*service.Report](c)     // true, no construye nada
+newman.ScopeOf[*service.Report](c) // newman.ScopeFactory, true
+newman.Names[database.DB](c)       // ["replica"]: los identificadores, ordenados
+```
+
+`Resolve` usa reflection **sólo** para buscar el tipo en el mapa
+(`reflect.TypeFor[T]()`); el proveedor se invoca como función tipada
+`func() (T, error)`. Los módulos resueltos por `Resolve`, por `runApp` y por los
+providers son los mismos: un singleton es la misma instancia por todos los
+caminos. Después de registrar los módulos, las búsquedas no toman ningún lock,
+así que escalan con los núcleos.
+
+Si el tipo no está registrado, el error envuelve `newman.ErrNotRegistered`:
+
+```go
+if errors.Is(err, newman.ErrNotRegistered) { ... }
+```
+
+### Sin el generador
+
+El runtime también se usa solo, registrando los módulos a mano:
 
 ```go
 c := newman.NewContainer()
@@ -533,6 +568,8 @@ newman.RegisterFactory(c, func() (*Session, error) { return NewSession() })
 
 db, err := newman.Resolve[Database](c)
 ```
+
+### API
 
 | Función | Descripción |
 |---|---|
@@ -565,8 +602,9 @@ identificador de un tipo, provoca `panic`.
 - No hay funciones de limpieza (`Close`) gestionadas por newman: ciérralas tú
   en `NewmanApplication`.
 - `runApp` y `newmanContainer` son no exportados y viven en el paquete de
-  `NewmanApplication` (normalmente `main`). Para usar el container en otros
-  paquetes, pásalo como argumento.
+  `NewmanApplication` (normalmente `main`). Los otros paquetes reciben sus
+  dependencias, o un `newman.Provider`, como parámetros del constructor; si
+  alguno necesita el container, pásalo como argumento.
 - Si una construcción entra en pánico, el pánico se propaga; un singleton que
   entra en pánico se reintenta en la siguiente resolución.
 - Reservado: el build tag `newmangen` y los identificadores `runApp`,
