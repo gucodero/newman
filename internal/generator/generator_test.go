@@ -377,7 +377,7 @@ func TestOutputOutsideScannedPackages(t *testing.T) {
 // compares the result with the committed newman_gen.go files. Run with
 // -update to rewrite them.
 func TestExamplesUpToDate(t *testing.T) {
-	for _, ex := range []string{"examples/basic", "examples/multipkg", "bench/app"} {
+	for _, ex := range []string{"examples/basic", "examples/multipkg", "bench/app", "bench/scope"} {
 		t.Run(ex, func(t *testing.T) {
 			t.Parallel()
 			dir := filepath.Join("..", "..", filepath.FromSlash(ex))
@@ -396,7 +396,7 @@ func TestExamplesUpToDate(t *testing.T) {
 				t.Fatal(err)
 			}
 			if !bytes.Equal(got, res.Source) {
-				t.Errorf("%s is stale; run go generate ./examples/... ./bench/app or go test ./internal/generator -update", res.Path)
+				t.Errorf("%s is stale; run go generate ./examples/... ./bench/app ./bench/scope or go test ./internal/generator -update", res.Path)
 			}
 		})
 	}

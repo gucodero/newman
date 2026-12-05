@@ -878,6 +878,7 @@ Mediana por operación en un Apple M5 Pro (Go 1.26):
 |---|---|---|---|---|---|---|
 | Arranque en frío | 181 ns | 130 ns | 90 ns | 17 µs | 39 µs | 87 µs |
 | Por petición | 78 ns² | 76 ns | 52 ns¹ | 3.9 µs | — | — |
+| Petición con scope³ | 77 ns | 46 ns | — | — | — | — |
 | Resolver un singleton | 8.1 ns | — | — | 138 ns | 637 ns | — |
 | Resolver un singleton, 18 núcleos | 0.63 ns | — | — | 231 ns | 256 ns | — |
 
@@ -885,6 +886,9 @@ Mediana por operación en un Apple M5 Pro (Go 1.26):
 construye menos objetos. dig y fx no tienen factories.
 ² Con un `newman.Provider[*Handler]` en un servidor singleton; con
 `newman.Resolve` se suman ~8 ns de búsqueda.
+³ [`bench/scope`](bench/scope): `newmanBeginScope`, un handler cuyos dos
+repositorios comparten la transacción del scope, y `End`, que la confirma. La
+diferencia es la asignación del scope y el lock de su slot lazy.
 
 ## Licencia
 

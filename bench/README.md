@@ -19,7 +19,7 @@ servidor ni dependencias externas.
 |---|---|
 | runtime (`bench_test.go` en la raíz) | `Lazy.Get` en caliente, en paralelo y en su primera construcción; `Resolve` de un singleton, de una factory y de un tipo no registrado; `Has`; registrar módulos |
 | [`bench/app`](app) | Un grafo con forma de servicio real (config, base de datos, caché, repositorios, servicios por petición y un handler) cableado con el código que genera newman: `runApp`, el mismo cableado escrito a mano (`Handwritten`, el mínimo posible), el arranque en frío (`ColdStart`), el primer `Resolve` en frío, que también registra los módulos (`ColdResolve`), un handler por petición a través de un `newman.Provider` (`Provider`) y `Resolve` desde el container generado |
-
+| [`bench/scope`](scope) | Una petición con scope: `newmanBeginScope`, un handler cuyos dos repositorios comparten la transacción de la petición y `End`, que la confirma (`ScopeRequest`, también en paralelo), y lo mismo escrito a mano (`ScopeHandwritten`) |
 | [`compare`](compare) | El mismo grafo de `bench/app`, con los mismos constructores, cableado con otras librerías de inyección (ver [Frente a otras librerías](#frente-a-otras-librerías)) |
 
 Cada benchmark se corre con 1 núcleo. Los `*Parallel` se corren además con
@@ -92,7 +92,7 @@ Para regenerar el cableado de wire, ejecuta `go generate ./...` en `bench/compar
 | `-benchtime` | 300ms | Duración de cada muestra |
 | `-bench` | `.` | Expresión regular de los benchmarks |
 | `-procs` | núcleos de la máquina | Núcleos para los `*Parallel` (0 = no correrlos en paralelo) |
-| `-pkgs` | `. ./bench/app` | Paquetes a medir |
+| `-pkgs` | `. ./bench/app ./bench/scope` | Paquetes a medir |
 | `-compare` | true | Medir también las otras librerías (`bench/compare`) |
 | `-label` | — | Nota de la ejecución |
 | `-base` | la anterior | Ejecución base: id, commit o label |
@@ -110,4 +110,5 @@ Para regenerar el cableado de wire, ejecuta `go generate ./...` en `bench/compar
   cada ejecución; no se edita a mano.
 
 Los números dependen de la máquina: compara ejecuciones de la misma CPU. Si
-cambias `app/app.go`, regenera el cableado con `go generate ./bench/app`.
+cambias `app/app.go` o `scope/scope.go`, regenera el cableado con
+`go generate ./bench/app ./bench/scope`.
