@@ -1,6 +1,6 @@
 # newman
 
-> newman is a compile-time dependency injector for Go. It discovers constructors by naming convention (New<Name>Factory / New<Name>Singleton), builds a DAG of their dependencies, reports cycles/missing/duplicate providers at `go generate` time, and generates `newman_gen.go`, which wires everything without reflection. Singletons are lazy. The generated `runApp(NewmanApplication)` is the entry point; `newman.Resolve[T](newmanContainer())` resolves any module by type.
+> newman is a compile-time dependency injector for Go. It discovers constructors by naming convention (New<Name>Factory / New<Name>Singleton), builds a DAG of their dependencies, reports cycles/missing/duplicate providers at `go generate` time, and generates `newman_gen.go`, which wires everything without reflection. Singletons are lazy. The generated `runApp(NewmanApplication)` is the entry point; constructors get values after start-up through `newman.Provider[T]` parameters. `newman.Resolve[T](newmanContainer())` resolves any module by type, for what is only known at run time (a named instance chosen from config, introspection, frameworks); prefer a Provider over passing the container around.
 
 Module path: `github.com/gucodero/newman`. Go 1.23+. The runtime package depends only on the standard library.
 
