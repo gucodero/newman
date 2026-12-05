@@ -69,7 +69,7 @@ func TestGenerateCompiles(t *testing.T) {
 		{"closers", "", []string{
 			// Dependents first; a pointer method on a value type, and Close
 			// without result.
-			"if p0, p1 := m.cacheSingletonLazy.Reset(); p1 {\n\t\tp0.Close()\n\t}",
+			"if p0, p1 := m.cacheSingletonLazy.Reset(); p1 {\n\t\t\tp0.Close()\n\t\t}",
 			`out = append(out, &newman.CloseError{Constructor: "main.NewRepoSingleton", Err: err})`,
 			// Singletons that keep a closed value are reset, also through a factory.
 			"m.usersSingletonLazy.Reset()",
@@ -210,6 +210,48 @@ func TestCloseRuns(t *testing.T) {
 			t.Errorf("close must not touch %s:\n%s", unwanted, res.Source)
 		}
 	}
+	out := runWithGenerated(t, dir, res)
+	want := `closed: [cache repo db]
+error: newman: closing main.NewDBSingleton: db already closed true
+config kept: true users rebuilt: true
+second close: newman: closing main.NewDBSingleton: db already closed [db]
+`
+	if out != want {
+		t.Errorf("output:\n%s\nwant:\n%s", out, want)
+	}
+}
+
+// TestReplaceRuns runs the replace fixture with the generated file overlaid:
+// its main replaces a singleton that was already built and a factory that
+// another factory inlines, then checks runApp, the dependents and the
+// cleanup.
+func TestReplaceRuns(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs a program")
+	}
+	dir, err := filepath.Abs(fixture("replace"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := Run(Config{Dir: dir, Patterns: []string{"./..."}})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	want := `real: new db; app: c=real a/real db svc=real a; close real db
+replace: new db; close real db
+run twice: app: c=fake a/fake db svc=fake a; app: c=fake a/fake db svc=fake a
+end: 
+restored: new db; app: c=real a/real db svc=real a; close real db
+`
+	if out := runWithGenerated(t, dir, res); out != want {
+		t.Errorf("output:\n%s\nwant:\n%s", out, want)
+	}
+}
+
+// runWithGenerated runs the program in dir with res overlaid as its generated
+// file and returns its output.
+func runWithGenerated(t *testing.T, dir string, res *Result) string {
+	t.Helper()
 	tmp := t.TempDir()
 	gen := filepath.Join(tmp, DefaultFilename)
 	if err := os.WriteFile(gen, res.Source, 0o644); err != nil {
@@ -226,14 +268,7 @@ func TestCloseRuns(t *testing.T) {
 	if err != nil {
 		t.Fatalf("go run: %v\n%s", err, out)
 	}
-	want := `closed: [cache repo db]
-error: newman: closing main.NewDBSingleton: db already closed true
-config kept: true users rebuilt: true
-second close: newman: closing main.NewDBSingleton: db already closed [db]
-`
-	if string(out) != want {
-		t.Errorf("output:\n%s\nwant:\n%s", out, want)
-	}
+	return string(out)
 }
 
 // src returns the generated function that starts with header.

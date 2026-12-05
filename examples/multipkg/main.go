@@ -3,7 +3,8 @@
 // standard library, lazy singletons, factories, two instances of the same
 // type (a default database and a "replica" one), a newman.Provider that gives
 // a singleton a new factory value per request, newman.Resolve, and the
-// *http.Server singleton, which runApp closes when it returns.
+// *http.Server singleton, which runApp closes when it returns. main_test.go
+// replaces the databases with fakes using newmanReplace.
 //
 // Regenerate the wiring with:
 //

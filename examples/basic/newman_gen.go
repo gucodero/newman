@@ -17,8 +17,20 @@ type newmanModules struct {
 	configSingletonLazy         newman.Lazy[*Config]
 	loggerSingletonLazy         newman.Lazy[Logger]
 	userRepositorySingletonLazy newman.Lazy[*UserRepository]
-	containerOnce               sync.Once
-	container                   *newman.Container
+	// replacements is nil outside tests; see newmanReplace.
+	replacements  *newmanReplacements
+	containerOnce sync.Once
+	container     *newman.Container
+}
+
+// newmanReplacements holds the modules replaced with newmanReplace: true
+// for a singleton whose Lazy slot holds a replacement, the replacement
+// function for a factory.
+type newmanReplacements struct {
+	configSingleton         bool
+	loggerSingleton         bool
+	userRepositorySingleton bool
+	userServiceFactory      func() (*UserService, error)
 }
 
 // newmanInstance holds every module. Its zero value is ready to use:
@@ -47,6 +59,106 @@ func (m *newmanModules) register(*newman.Container) {
 // only built when resolved.
 func newmanContainer() *newman.Container {
 	return newmanInstance.setup()
+}
+
+// newmanReplace replaces modules for the rest of the test t, usually a
+// *testing.T: newmanReplace(t).DBSingleton(fake). The entry point, providers,
+// the container and every module that depends on a replaced one receive
+// the replacement until the test ends. Replace modules before resolving
+// them, and not in parallel tests: the modules are shared by the package.
+func newmanReplace(t interface {
+	Cleanup(func())
+	Errorf(format string, args ...any)
+}) newmanReplacer {
+	return newmanReplacer{t: t}
+}
+
+// newmanReplacer has a method per module; see newmanReplace.
+type newmanReplacer struct {
+	t interface {
+		Cleanup(func())
+		Errorf(format string, args ...any)
+	}
+}
+
+// modules returns the modules, ready to hold replacements.
+func (r newmanReplacer) modules() *newmanModules {
+	m := &newmanInstance
+	if m.replacements == nil {
+		m.replacements = &newmanReplacements{}
+	}
+	return m
+}
+
+// ConfigSingleton replaces the *Config module
+// (main.NewConfigSingleton) with v until the test ends. The value it replaces, if
+// already built, is closed if it has a Close method; v is never closed.
+// Singletons that keep it are built again.
+func (r newmanReplacer) ConfigSingleton(v *Config) {
+	m := r.modules()
+	if !m.replacements.userRepositorySingleton {
+		m.userRepositorySingletonLazy.Reset()
+	}
+	if !m.replacements.loggerSingleton {
+		m.loggerSingletonLazy.Reset()
+	}
+	m.configSingletonLazy.Set(v)
+	m.replacements.configSingleton = true
+	r.t.Cleanup(func() {
+		if !m.replacements.userRepositorySingleton {
+			m.userRepositorySingletonLazy.Reset()
+		}
+		if !m.replacements.loggerSingleton {
+			m.loggerSingletonLazy.Reset()
+		}
+		m.replacements.configSingleton = false
+		m.configSingletonLazy.Reset()
+	})
+}
+
+// LoggerSingleton replaces the Logger module
+// (main.NewLoggerSingleton) with v until the test ends. The value it replaces, if
+// already built, is closed if it has a Close method; v is never closed.
+// Singletons that keep it are built again.
+func (r newmanReplacer) LoggerSingleton(v Logger) {
+	m := r.modules()
+	if !m.replacements.userRepositorySingleton {
+		m.userRepositorySingletonLazy.Reset()
+	}
+	m.loggerSingletonLazy.Set(v)
+	m.replacements.loggerSingleton = true
+	r.t.Cleanup(func() {
+		if !m.replacements.userRepositorySingleton {
+			m.userRepositorySingletonLazy.Reset()
+		}
+		m.replacements.loggerSingleton = false
+		m.loggerSingletonLazy.Reset()
+	})
+}
+
+// UserRepositorySingleton replaces the *UserRepository module
+// (main.NewUserRepositorySingleton) with v until the test ends. The value it replaces, if
+// already built, is closed if it has a Close method; v is never closed.
+// Singletons that keep it are built again.
+func (r newmanReplacer) UserRepositorySingleton(v *UserRepository) {
+	m := r.modules()
+	m.userRepositorySingletonLazy.Set(v)
+	m.replacements.userRepositorySingleton = true
+	r.t.Cleanup(func() {
+		m.replacements.userRepositorySingleton = false
+		m.userRepositorySingletonLazy.Reset()
+	})
+}
+
+// UserServiceFactory replaces the *UserService module
+// (main.NewUserServiceFactory) with v, called on every resolution, until the test ends.
+// Singletons that keep a value of it are built again.
+func (r newmanReplacer) UserServiceFactory(v func() (*UserService, error)) {
+	m := r.modules()
+	m.replacements.userServiceFactory = v
+	r.t.Cleanup(func() {
+		m.replacements.userServiceFactory = nil
+	})
 }
 
 // runApp resolves the parameters of NewmanApplication without reflection and
@@ -105,6 +217,11 @@ func (m *newmanModules) buildUserRepositorySingleton() (out *UserRepository, err
 
 // userServiceFactory provides *UserService (factory) using main.NewUserServiceFactory.
 func (m *newmanModules) userServiceFactory() (out *UserService, err error) {
+	if p0 := m.replacements; p0 != nil {
+		if p0.userServiceFactory != nil {
+			return p0.userServiceFactory()
+		}
+	}
 	p0, err := m.userRepositorySingleton()
 	if err != nil {
 		return out, err

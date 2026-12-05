@@ -92,6 +92,16 @@ func (l *Lazy[T]) Reset() (T, bool) {
 	return v, true
 }
 
+// Set stores v as the built value, as if a build had returned it. Generated
+// code uses it to replace singletons in tests. Like Reset, it must not run
+// while other goroutines call Get on the same Lazy.
+func (l *Lazy[T]) Set(v T) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.value, l.err = v, nil
+	l.done.Store(true)
+}
+
 // Built reports whether the value has already been created successfully.
 // It never triggers a build, which makes it useful to observe laziness.
 func (l *Lazy[T]) Built() bool {

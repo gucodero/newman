@@ -21,8 +21,27 @@ type newmanModules struct {
 	loggerSingletonLazy          newman.Lazy[Logger]
 	orderRepositorySingletonLazy newman.Lazy[*OrderRepository]
 	serverSingletonLazy          newman.Lazy[*Server]
-	containerOnce                sync.Once
-	container                    *newman.Container
+	// replacements is nil outside tests; see newmanReplace.
+	replacements  *newmanReplacements
+	containerOnce sync.Once
+	container     *newman.Container
+}
+
+// newmanReplacements holds the modules replaced with newmanReplace: true
+// for a singleton whose Lazy slot holds a replacement, the replacement
+// function for a factory.
+type newmanReplacements struct {
+	configSingleton          bool
+	dbSingleton              bool
+	cacheSingleton           bool
+	userRepositorySingleton  bool
+	requestContextFactory    func() (*RequestContext, error)
+	loggerSingleton          bool
+	userServiceFactory       func() (*UserService, error)
+	orderRepositorySingleton bool
+	orderServiceFactory      func() (*OrderService, error)
+	handlerFactory           func() (*Handler, error)
+	serverSingleton          bool
 }
 
 // newmanInstance holds every module. Its zero value is ready to use:
@@ -58,6 +77,219 @@ func (m *newmanModules) register(*newman.Container) {
 // only built when resolved.
 func newmanContainer() *newman.Container {
 	return newmanInstance.setup()
+}
+
+// newmanReplace replaces modules for the rest of the test t, usually a
+// *testing.T: newmanReplace(t).DBSingleton(fake). The entry point, providers,
+// the container and every module that depends on a replaced one receive
+// the replacement until the test ends. Replace modules before resolving
+// them, and not in parallel tests: the modules are shared by the package.
+func newmanReplace(t interface {
+	Cleanup(func())
+	Errorf(format string, args ...any)
+}) newmanReplacer {
+	return newmanReplacer{t: t}
+}
+
+// newmanReplacer has a method per module; see newmanReplace.
+type newmanReplacer struct {
+	t interface {
+		Cleanup(func())
+		Errorf(format string, args ...any)
+	}
+}
+
+// modules returns the modules, ready to hold replacements.
+func (r newmanReplacer) modules() *newmanModules {
+	m := &newmanInstance
+	if m.replacements == nil {
+		m.replacements = &newmanReplacements{}
+	}
+	return m
+}
+
+// ConfigSingleton replaces the *Config module
+// (app.NewConfigSingleton) with v until the test ends. The value it replaces, if
+// already built, is closed if it has a Close method; v is never closed.
+// Singletons that keep it are built again.
+func (r newmanReplacer) ConfigSingleton(v *Config) {
+	m := r.modules()
+	if !m.replacements.orderRepositorySingleton {
+		m.orderRepositorySingletonLazy.Reset()
+	}
+	if !m.replacements.userRepositorySingleton {
+		m.userRepositorySingletonLazy.Reset()
+	}
+	if !m.replacements.cacheSingleton {
+		m.cacheSingletonLazy.Reset()
+	}
+	if !m.replacements.dbSingleton {
+		m.dbSingletonLazy.Reset()
+	}
+	m.configSingletonLazy.Set(v)
+	m.replacements.configSingleton = true
+	r.t.Cleanup(func() {
+		if !m.replacements.orderRepositorySingleton {
+			m.orderRepositorySingletonLazy.Reset()
+		}
+		if !m.replacements.userRepositorySingleton {
+			m.userRepositorySingletonLazy.Reset()
+		}
+		if !m.replacements.cacheSingleton {
+			m.cacheSingletonLazy.Reset()
+		}
+		if !m.replacements.dbSingleton {
+			m.dbSingletonLazy.Reset()
+		}
+		m.replacements.configSingleton = false
+		m.configSingletonLazy.Reset()
+	})
+}
+
+// DBSingleton replaces the DB module
+// (app.NewDBSingleton) with v until the test ends. The value it replaces, if
+// already built, is closed if it has a Close method; v is never closed.
+// Singletons that keep it are built again.
+func (r newmanReplacer) DBSingleton(v DB) {
+	m := r.modules()
+	if !m.replacements.orderRepositorySingleton {
+		m.orderRepositorySingletonLazy.Reset()
+	}
+	if !m.replacements.userRepositorySingleton {
+		m.userRepositorySingletonLazy.Reset()
+	}
+	m.dbSingletonLazy.Set(v)
+	m.replacements.dbSingleton = true
+	r.t.Cleanup(func() {
+		if !m.replacements.orderRepositorySingleton {
+			m.orderRepositorySingletonLazy.Reset()
+		}
+		if !m.replacements.userRepositorySingleton {
+			m.userRepositorySingletonLazy.Reset()
+		}
+		m.replacements.dbSingleton = false
+		m.dbSingletonLazy.Reset()
+	})
+}
+
+// CacheSingleton replaces the *Cache module
+// (app.NewCacheSingleton) with v until the test ends. The value it replaces, if
+// already built, is closed if it has a Close method; v is never closed.
+// Singletons that keep it are built again.
+func (r newmanReplacer) CacheSingleton(v *Cache) {
+	m := r.modules()
+	if !m.replacements.userRepositorySingleton {
+		m.userRepositorySingletonLazy.Reset()
+	}
+	m.cacheSingletonLazy.Set(v)
+	m.replacements.cacheSingleton = true
+	r.t.Cleanup(func() {
+		if !m.replacements.userRepositorySingleton {
+			m.userRepositorySingletonLazy.Reset()
+		}
+		m.replacements.cacheSingleton = false
+		m.cacheSingletonLazy.Reset()
+	})
+}
+
+// UserRepositorySingleton replaces the *UserRepository module
+// (app.NewUserRepositorySingleton) with v until the test ends. The value it replaces, if
+// already built, is closed if it has a Close method; v is never closed.
+// Singletons that keep it are built again.
+func (r newmanReplacer) UserRepositorySingleton(v *UserRepository) {
+	m := r.modules()
+	m.userRepositorySingletonLazy.Set(v)
+	m.replacements.userRepositorySingleton = true
+	r.t.Cleanup(func() {
+		m.replacements.userRepositorySingleton = false
+		m.userRepositorySingletonLazy.Reset()
+	})
+}
+
+// RequestContextFactory replaces the *RequestContext module
+// (app.NewRequestContextFactory) with v, called on every resolution, until the test ends.
+// Singletons that keep a value of it are built again.
+func (r newmanReplacer) RequestContextFactory(v func() (*RequestContext, error)) {
+	m := r.modules()
+	m.replacements.requestContextFactory = v
+	r.t.Cleanup(func() {
+		m.replacements.requestContextFactory = nil
+	})
+}
+
+// LoggerSingleton replaces the Logger module
+// (app.NewLoggerSingleton) with v until the test ends. The value it replaces, if
+// already built, is closed if it has a Close method; v is never closed.
+// Singletons that keep it are built again.
+func (r newmanReplacer) LoggerSingleton(v Logger) {
+	m := r.modules()
+	m.loggerSingletonLazy.Set(v)
+	m.replacements.loggerSingleton = true
+	r.t.Cleanup(func() {
+		m.replacements.loggerSingleton = false
+		m.loggerSingletonLazy.Reset()
+	})
+}
+
+// UserServiceFactory replaces the *UserService module
+// (app.NewUserServiceFactory) with v, called on every resolution, until the test ends.
+// Singletons that keep a value of it are built again.
+func (r newmanReplacer) UserServiceFactory(v func() (*UserService, error)) {
+	m := r.modules()
+	m.replacements.userServiceFactory = v
+	r.t.Cleanup(func() {
+		m.replacements.userServiceFactory = nil
+	})
+}
+
+// OrderRepositorySingleton replaces the *OrderRepository module
+// (app.NewOrderRepositorySingleton) with v until the test ends. The value it replaces, if
+// already built, is closed if it has a Close method; v is never closed.
+// Singletons that keep it are built again.
+func (r newmanReplacer) OrderRepositorySingleton(v *OrderRepository) {
+	m := r.modules()
+	m.orderRepositorySingletonLazy.Set(v)
+	m.replacements.orderRepositorySingleton = true
+	r.t.Cleanup(func() {
+		m.replacements.orderRepositorySingleton = false
+		m.orderRepositorySingletonLazy.Reset()
+	})
+}
+
+// OrderServiceFactory replaces the *OrderService module
+// (app.NewOrderServiceFactory) with v, called on every resolution, until the test ends.
+// Singletons that keep a value of it are built again.
+func (r newmanReplacer) OrderServiceFactory(v func() (*OrderService, error)) {
+	m := r.modules()
+	m.replacements.orderServiceFactory = v
+	r.t.Cleanup(func() {
+		m.replacements.orderServiceFactory = nil
+	})
+}
+
+// HandlerFactory replaces the *Handler module
+// (app.NewHandlerFactory) with v, called on every resolution, until the test ends.
+// Singletons that keep a value of it are built again.
+func (r newmanReplacer) HandlerFactory(v func() (*Handler, error)) {
+	m := r.modules()
+	m.replacements.handlerFactory = v
+	r.t.Cleanup(func() {
+		m.replacements.handlerFactory = nil
+	})
+}
+
+// ServerSingleton replaces the *Server module
+// (app.NewServerSingleton) with v until the test ends. The value it replaces, if
+// already built, is closed if it has a Close method; v is never closed.
+// Singletons that keep it are built again.
+func (r newmanReplacer) ServerSingleton(v *Server) {
+	m := r.modules()
+	m.serverSingletonLazy.Set(v)
+	m.replacements.serverSingleton = true
+	r.t.Cleanup(func() {
+		m.replacements.serverSingleton = false
+		m.serverSingletonLazy.Reset()
+	})
 }
 
 // runApp resolves the parameters of NewmanApplication without reflection and
@@ -136,6 +368,11 @@ func (m *newmanModules) buildUserRepositorySingleton() (out *UserRepository, err
 
 // requestContextFactory provides *RequestContext (factory) using app.NewRequestContextFactory.
 func (m *newmanModules) requestContextFactory() (out *RequestContext, err error) {
+	if p0 := m.replacements; p0 != nil {
+		if p0.requestContextFactory != nil {
+			return p0.requestContextFactory()
+		}
+	}
 	return NewRequestContextFactory(), nil
 }
 
@@ -151,6 +388,12 @@ func (m *newmanModules) buildLoggerSingleton() (out Logger, err error) {
 
 // userServiceFactory provides *UserService (factory) using app.NewUserServiceFactory.
 func (m *newmanModules) userServiceFactory() (out *UserService, err error) {
+	if p0 := m.replacements; p0 != nil {
+		if p0.userServiceFactory != nil {
+			return p0.userServiceFactory()
+		}
+		return m.buildUserServiceFactory()
+	}
 	p0, err := m.userRepositorySingleton()
 	if err != nil {
 		return out, err
@@ -160,6 +403,23 @@ func (m *newmanModules) userServiceFactory() (out *UserService, err error) {
 		return out, err
 	}
 	p2 := NewRequestContextFactory()
+	return NewUserServiceFactory(p0, p1, p2), nil
+}
+
+// buildUserServiceFactory calls app.NewUserServiceFactory without inlining its factory dependencies.
+func (m *newmanModules) buildUserServiceFactory() (out *UserService, err error) {
+	p0, err := m.userRepositorySingleton()
+	if err != nil {
+		return out, err
+	}
+	p1, err := m.loggerSingleton()
+	if err != nil {
+		return out, err
+	}
+	p2, err := m.requestContextFactory()
+	if err != nil {
+		return out, err
+	}
 	return NewUserServiceFactory(p0, p1, p2), nil
 }
 
@@ -179,6 +439,12 @@ func (m *newmanModules) buildOrderRepositorySingleton() (out *OrderRepository, e
 
 // orderServiceFactory provides *OrderService (factory) using app.NewOrderServiceFactory.
 func (m *newmanModules) orderServiceFactory() (out *OrderService, err error) {
+	if p0 := m.replacements; p0 != nil {
+		if p0.orderServiceFactory != nil {
+			return p0.orderServiceFactory()
+		}
+		return m.buildOrderServiceFactory()
+	}
 	p0, err := m.orderRepositorySingleton()
 	if err != nil {
 		return out, err
@@ -200,8 +466,38 @@ func (m *newmanModules) orderServiceFactory() (out *OrderService, err error) {
 	return out, nil
 }
 
+// buildOrderServiceFactory calls app.NewOrderServiceFactory without inlining its factory dependencies.
+func (m *newmanModules) buildOrderServiceFactory() (out *OrderService, err error) {
+	p0, err := m.orderRepositorySingleton()
+	if err != nil {
+		return out, err
+	}
+	p1, err := m.userServiceFactory()
+	if err != nil {
+		return out, err
+	}
+	p2, err := m.loggerSingleton()
+	if err != nil {
+		return out, err
+	}
+	p3, err := m.requestContextFactory()
+	if err != nil {
+		return out, err
+	}
+	if out, err = NewOrderServiceFactory(p0, p1, p2, p3); err != nil {
+		return out, &newman.BuildError{Constructor: "app.NewOrderServiceFactory", Err: err}
+	}
+	return out, nil
+}
+
 // handlerFactory provides *Handler (factory) using app.NewHandlerFactory.
 func (m *newmanModules) handlerFactory() (out *Handler, err error) {
+	if p0 := m.replacements; p0 != nil {
+		if p0.handlerFactory != nil {
+			return p0.handlerFactory()
+		}
+		return m.buildHandlerFactory()
+	}
 	p0, err := m.userRepositorySingleton()
 	if err != nil {
 		return out, err
@@ -224,6 +520,23 @@ func (m *newmanModules) handlerFactory() (out *Handler, err error) {
 		return out, &newman.BuildError{Constructor: "app.NewOrderServiceFactory", Err: err}
 	}
 	return NewHandlerFactory(p3, p8, p1), nil
+}
+
+// buildHandlerFactory calls app.NewHandlerFactory without inlining its factory dependencies.
+func (m *newmanModules) buildHandlerFactory() (out *Handler, err error) {
+	p0, err := m.userServiceFactory()
+	if err != nil {
+		return out, err
+	}
+	p1, err := m.orderServiceFactory()
+	if err != nil {
+		return out, err
+	}
+	p2, err := m.loggerSingleton()
+	if err != nil {
+		return out, err
+	}
+	return NewHandlerFactory(p0, p1, p2), nil
 }
 
 // serverSingleton provides *Server (singleton) using app.NewServerSingleton.

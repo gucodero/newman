@@ -147,3 +147,15 @@ func TestLazyReset(t *testing.T) {
 		t.Fatalf("Get after Reset = %d, want a new value 2", v)
 	}
 }
+
+func TestLazySet(t *testing.T) {
+	var l newman.Lazy[int]
+	l.Set(7)
+	v, err := l.Get(func() (int, error) { t.Fatal("Get must not build a value set with Set"); return 0, nil })
+	if v != 7 || err != nil || !l.Built() {
+		t.Fatalf("Get after Set = %d, %v", v, err)
+	}
+	if v, ok := l.Reset(); !ok || v != 7 {
+		t.Fatalf("Reset after Set = %d, %v", v, ok)
+	}
+}
