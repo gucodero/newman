@@ -452,6 +452,15 @@ func (m *newmanModules) register(*newman.Container) {
 
 func runApp(app func(*UserService, Logger) error) error {
 	m := &newmanInstance
+  -check      no escribe nada; termina con código 1 si newman_gen.go falta o
+              no coincide con lo que newman generaría (para CI)
+```
+
+En CI, `go run github.com/gucodero/newman/cmd/newman -check ./...` detecta un
+`newman_gen.go` que alguien olvidó regenerar:
+
+```
+newman: newman_gen.go is out of date; run go generate
 	p0, err := m.userServiceFactory()
 	if err != nil {
 		return err

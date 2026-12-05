@@ -21,13 +21,17 @@
 //	-tags list  comma-separated extra build tags used while loading
 //	-dot file   also write the dependency graph in Graphviz DOT format
 //	-dry-run    print the generated code to stdout instead of writing it
+//	-check      write nothing; exit with status 1 if the generated file is
+//	            missing or differs from what newman would write (for CI)
 package main
 
 import (
 	"bytes"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	iofs "io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,11 +50,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 	tags := fs.String("tags", "", "comma-separated extra build tags")
 	dot := fs.String("dot", "", "write the dependency graph in Graphviz DOT format to this file")
 	dryRun := fs.Bool("dry-run", false, "print the generated code instead of writing it")
+	check := fs.Bool("check", false, "write nothing; exit with status 1 if the generated file is missing or out of date")
 	fs.Usage = func() {
 		fmt.Fprintf(stderr, "usage: newman [flags] [packages]\n\nflags:\n")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *check && *dryRun {
+		fmt.Fprintln(stderr, "newman: -check and -dry-run cannot be used together")
 		return 2
 	}
 
@@ -88,17 +97,33 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 
-	if *dryRun {
+	rel, err := filepath.Rel(cwd, res.Path)
+	if err != nil {
+		rel = res.Path
+	}
+	switch {
+	case *dryRun:
 		_, _ = stdout.Write(res.Source)
+		return 0
+	case *check:
+		current, err := os.ReadFile(res.Path)
+		switch {
+		case errors.Is(err, iofs.ErrNotExist):
+			fmt.Fprintf(stderr, "newman: %s does not exist; run go generate\n", rel)
+			return 1
+		case err != nil:
+			fmt.Fprintln(stderr, "newman:", err)
+			return 1
+		case !bytes.Equal(current, res.Source):
+			fmt.Fprintf(stderr, "newman: %s is out of date; run go generate\n", rel)
+			return 1
+		}
+		fmt.Fprintf(stderr, "newman: %s is up to date (%d modules)\n", rel, len(res.Graph.Order))
 		return 0
 	}
 	if err := res.Write(); err != nil {
 		fmt.Fprintln(stderr, "newman:", err)
 		return 1
-	}
-	rel, err := filepath.Rel(cwd, res.Path)
-	if err != nil {
-		rel = res.Path
 	}
 	fmt.Fprintf(stderr, "newman: wrote %s (%d modules)\n", rel, len(res.Graph.Order))
 	return 0

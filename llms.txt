@@ -84,7 +84,7 @@ Then: `go generate ./... && go run .`
 
 ## CLI
 
-`newman [-out file] [-tags list] [-dot file] [-dry-run] [packages]` — default package pattern `.`; default output `newman_gen.go` next to NewmanApplication; `-out` is required when there is no NewmanApplication (then only the container is generated). Exit code 1 on diagnostics, 2 on bad flags.
+`newman [-out file] [-tags list] [-dot file] [-dry-run | -check] [packages]` — `-check` writes nothing and exits 1 if newman_gen.go is missing or out of date (use in CI) — default package pattern `.`; default output `newman_gen.go` next to NewmanApplication; `-out` is required when there is no NewmanApplication (then only the container is generated). Exit code 1 on diagnostics, 2 on bad flags.
 
 ## Diagnostics (printed as file:line:col: newman: ...)
 
