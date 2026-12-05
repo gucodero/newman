@@ -1,0 +1,94 @@
+{
+  "package": "github.com/gucodero/newman/gen/testdata/internalalias",
+  "application": {
+    "func": "github.com/gucodero/newman/gen/testdata/internalalias.NewmanApplication",
+    "file": "main.go",
+    "line": 7,
+    "column": 6,
+    "params": [
+      {
+        "param": "st",
+        "module": 3,
+        "via": "value"
+      },
+      {
+        "param": "s",
+        "module": 2,
+        "via": "value"
+      }
+    ]
+  },
+  "modules": [
+    {
+      "id": 0,
+      "type": "*github.com/gucodero/newman/gen/testdata/internalalias/store.Pool",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/gen/testdata/internalalias/store.NewPoolSingleton",
+      "file": "store/store.go",
+      "line": 14,
+      "column": 6,
+      "dependencies": [],
+      "method": "poolSingleton",
+      "replacer": "PoolSingleton"
+    },
+    {
+      "id": 1,
+      "type": "github.com/gucodero/newman/gen/testdata/internalalias/store.Pools",
+      "kind": "collection",
+      "lifetime": "factory",
+      "inScope": false,
+      "file": "store/store.go",
+      "line": 20,
+      "column": 24,
+      "dependencies": [
+        {
+          "module": 0,
+          "via": "value"
+        }
+      ],
+      "method": "allPool"
+    },
+    {
+      "id": 2,
+      "type": "*github.com/gucodero/newman/gen/testdata/internalalias/store.Store",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/gen/testdata/internalalias/store.NewStoreSingleton",
+      "file": "store/store.go",
+      "line": 25,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "pools",
+          "module": 1,
+          "via": "value"
+        }
+      ],
+      "method": "storeSingleton",
+      "replacer": "StoreSingleton"
+    },
+    {
+      "id": 3,
+      "type": "*github.com/gucodero/newman/gen/testdata/internalalias/store.Stats",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/gen/testdata/internalalias/store.NewStatsSingleton",
+      "file": "store/store.go",
+      "line": 20,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "pools",
+          "module": 1,
+          "via": "value"
+        }
+      ],
+      "method": "statsSingleton",
+      "replacer": "StatsSingleton"
+    }
+  ]
+}

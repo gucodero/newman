@@ -28,7 +28,7 @@ func chdir(t *testing.T, dir string) {
 
 func TestDryRunAndDOT(t *testing.T) {
 	dot := filepath.Join(t.TempDir(), "graph.dot")
-	chdir(t, filepath.Join("..", "..", "internal", "generator", "testdata", "ok"))
+	chdir(t, filepath.Join("..", "..", "gen", "testdata", "ok"))
 
 	var stdout, stderr bytes.Buffer
 	code := run([]string{"-dry-run", "-dot", dot, "./..."}, &stdout, &stderr)
@@ -48,7 +48,7 @@ func TestDryRunAndDOT(t *testing.T) {
 }
 
 func TestDiagnosticsExitCode(t *testing.T) {
-	chdir(t, filepath.Join("..", "..", "internal", "generator", "testdata", "cycle"))
+	chdir(t, filepath.Join("..", "..", "gen", "testdata", "cycle"))
 
 	var stdout, stderr bytes.Buffer
 	if code := run([]string{"./..."}, &stdout, &stderr); code != 1 {
@@ -62,12 +62,12 @@ func TestDiagnosticsExitCode(t *testing.T) {
 func TestWritesFileAndWarnings(t *testing.T) {
 	// Copy the captive fixture into a temporary directory inside the module so
 	// the real file write can be observed without touching testdata.
-	src := filepath.Join("..", "..", "internal", "generator", "testdata", "captive", "main.go")
+	src := filepath.Join("..", "..", "gen", "testdata", "captive", "main.go")
 	data, err := os.ReadFile(src)
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir, err := os.MkdirTemp(filepath.Join("..", "..", "internal", "generator", "testdata"), "tmp-captive-")
+	dir, err := os.MkdirTemp(filepath.Join("..", "..", "gen", "testdata"), "tmp-captive-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,19 +151,19 @@ func copyFixture(t *testing.T, fixture string, files ...string) string {
 
 // testdata holds the fixtures of the generator; it is absolute because tests
 // change the working directory.
-var testdata, _ = filepath.Abs(filepath.Join("..", "..", "internal", "generator", "testdata"))
+var testdata, _ = filepath.Abs(filepath.Join("..", "..", "gen", "testdata"))
 
 // TestDOTWriteError checks that failing to write the -dot file aborts with
 // status 1 before the generated file is written.
 func TestDOTWriteError(t *testing.T) {
 	// Copy the captive fixture into a temporary directory inside the module so
 	// a wrongly written file would not touch testdata.
-	src := filepath.Join("..", "..", "internal", "generator", "testdata", "captive", "main.go")
+	src := filepath.Join("..", "..", "gen", "testdata", "captive", "main.go")
 	data, err := os.ReadFile(src)
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir, err := os.MkdirTemp(filepath.Join("..", "..", "internal", "generator", "testdata"), "tmp-doterr-")
+	dir, err := os.MkdirTemp(filepath.Join("..", "..", "gen", "testdata"), "tmp-doterr-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +207,7 @@ func TestDOTWriteError(t *testing.T) {
 // TestJSON checks -json: the outcome on stdout, nothing on stderr, and the
 // same exit status as the text output.
 func TestJSON(t *testing.T) {
-	chdir(t, filepath.Join("..", "..", "internal", "generator", "testdata", "cycle"))
+	chdir(t, filepath.Join("..", "..", "gen", "testdata", "cycle"))
 	var stdout, stderr bytes.Buffer
 	if code := run([]string{"-json", "./..."}, &stdout, &stderr); code != 1 {
 		t.Fatalf("exit code %d, want 1", code)
@@ -284,7 +284,7 @@ func TestInspect(t *testing.T) {
 		t.Fatalf("got %+v", got.Program)
 	}
 
-	chdir(t, filepath.Join("..", "..", "internal", "generator", "testdata", "cycle"))
+	chdir(t, filepath.Join("..", "..", "gen", "testdata", "cycle"))
 	stdout.Reset()
 	if code := run([]string{"-inspect", "./..."}, &stdout, &stderr); code != 1 {
 		t.Fatalf("exit code %d, want 1", code)

@@ -18,7 +18,7 @@ Este archivo se genera desde `internal/diag/codes.go`
 |---|---|---|
 | [NM001](#nm001) | error | El código analizado no compila |
 | [NM002](#nm002) | error | Ningún paquete coincide con los patrones |
-| [NM003](#nm003) | error | No hay NewmanApplication |
+| [NM003](#nm003) | error | No hay NewmanApplication ni NewmanScope |
 | [NM004](#nm004) | error | El directorio de -out no tiene ningún paquete escaneado |
 | [NM005](#nm005) | error | -out está en otro paquete que NewmanApplication |
 | [NM101](#nm101) | error | El constructor no devuelve T ni (T, error) |
@@ -39,7 +39,7 @@ Este archivo se genera desde `internal/diag/codes.go`
 | [NM203](#nm203) | error | Directiva en un lugar que no le corresponde |
 | [NM204](#nm204) | error | //newman:inject no corresponde a un parámetro |
 | [NM205](#nm205) | error | //newman:eager fuera de un singleton |
-| [NM206](#nm206) | warning | //newman:eager sin NewmanApplication |
+| [NM206](#nm206) | warning | //newman:eager sin NewmanApplication (ya no se informa) |
 | [NM207](#nm207) | error | //newman:arg mal usado |
 | [NM208](#nm208) | error | //newman:bind mal usado |
 | [NM301](#nm301) | error | NewmanScope fuera del paquete de salida |
@@ -72,8 +72,8 @@ alguno tiene errores de compilación, un import que no existe o un patrón que
 no coincide con ningún directorio. El mensaje es el del compilador.
 
 Corrígelo como harías con `go build`. El archivo generado por newman no
-participa: se excluye con el build tag `newmangen`, así que un
-`newman_gen.go` desactualizado no causa este error.
+participa: newman lo deja fuera mientras analiza, así que un `newman_gen.go`
+desactualizado no causa este error.
 
 <a id="nm002"></a>
 
@@ -86,10 +86,10 @@ build tags que pasas con `-tags`.
 
 <a id="nm003"></a>
 
-## NM003: No hay NewmanApplication
+## NM003: No hay NewmanApplication ni NewmanScope
 
 newman escribe el archivo generado junto a `NewmanApplication`, el entry point
-de la aplicación, y no encontró ninguno.
+de la aplicación, o si no hay, junto a `NewmanScope`, y no encontró ninguno.
 
 Declara `func NewmanApplication(...)` en el paquete main, o pasa `-out` para
 elegir el paquete que recibe el archivo, por ejemplo en una librería sin entry
@@ -307,14 +307,12 @@ Quita la directiva, o convierte el constructor en `New<Name>Singleton`.
 
 <a id="nm206"></a>
 
-## NM206: //newman:eager sin NewmanApplication
+## NM206: //newman:eager sin NewmanApplication (ya no se informa)
 
-Los singletons eager los construye `runApp`, que solo existe si hay un
-`NewmanApplication`. Con `-out` y sin entry point, nadie los construye al
-arrancar.
-
-Declara `NewmanApplication`, o construye esos singletons tú al arrancar y quita
-la directiva.
+Hasta v0.5, sin `NewmanApplication` nadie construía los singletons eager al
+arrancar. Desde v0.6.0 el archivo generado declara `newmanStart`, que los
+construye, para que lo llame el entry point del programa: newman ya no informa
+este código, que queda reservado.
 
 <a id="nm207"></a>
 

@@ -1,0 +1,36 @@
+{
+  "package": "github.com/gucodero/newman/gen/testdata/noapp",
+  "start": "newmanStart",
+  "close": "newmanClose",
+  "modules": [
+    {
+      "id": 0,
+      "type": "*github.com/gucodero/newman/gen/testdata/noapp.Pool",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "eager": true,
+      "func": "github.com/gucodero/newman/gen/testdata/noapp.NewPoolSingleton",
+      "file": "app.go",
+      "line": 12,
+      "column": 6,
+      "dependencies": [],
+      "method": "poolSingleton",
+      "replacer": "PoolSingleton"
+    },
+    {
+      "id": 1,
+      "type": "*github.com/gucodero/newman/gen/testdata/noapp.Config",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/gen/testdata/noapp.NewConfigSingleton",
+      "file": "app.go",
+      "line": 5,
+      "column": 6,
+      "dependencies": [],
+      "method": "configSingleton",
+      "replacer": "ConfigSingleton"
+    }
+  ]
+}

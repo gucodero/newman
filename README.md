@@ -75,6 +75,8 @@ func main() {
 - [Arquitectura](#arquitectura)
 - [Ejemplos y pruebas](#ejemplos-y-pruebas)
 - [Benchmarks](#benchmarks)
+- [Como librería: `gen`](#como-librería-gen)
+- [Cambios incompatibles](#cambios-incompatibles)
 
 ## Instalación
 
@@ -381,8 +383,9 @@ func NewDBSingleton(cfg *Config) (*sql.DB, error)
   [cierran](#cierre-de-singletons) igual.
 - Sólo va sobre singletons: una factory o un módulo scoped no tienen un único
   valor que construir al inicio.
-- Sólo actúa en `runApp`: sin `NewmanApplication`, newman avisa que la
-  directiva no tiene efecto. `newmanContainer()` sigue siendo lazy.
+- Sin `NewmanApplication` los construye `newmanStart()`, que llama tu entry
+  point (ver [Otro entry point](#otro-entry-point-newmanstart-y-newmanclose)).
+  `newmanContainer()` sigue siendo lazy.
 
 ## Providers: resolver cuando se necesita
 
@@ -727,6 +730,30 @@ Antes de resolver los parámetros construye los singletons marcados con
 [`//newman:eager`](#singletons-al-arrancar-newmaneager), y antes de devolver
 [cierra los singletons](#cierre-de-singletons) que tengan un método `Close`.
 
+### Otro entry point: newmanStart y newmanClose
+
+Un programa puede arrancar por otro lado, como el `serve` que genera netman
+para atender cada petición en un scope. Si no hay `NewmanApplication` pero sí
+`NewmanScope`, newman escribe `newman_gen.go` junto a `NewmanScope` y, en lugar
+de `runApp`, declara dos funciones para ese entry point:
+
+```go
+// generado:
+func newmanStart() error // construye los singletons eager; devuelve el primer error
+func newmanClose() error // cierra los singletons con Close; no hace nada si no hay
+
+func serve() error {
+	if err := newmanStart(); err != nil {
+		return err
+	}
+	defer newmanClose()
+	// ... newmanBeginScope(ctx, r) por petición
+}
+```
+
+Las dos existen siempre en ese caso, aunque no haya singletons eager ni que
+cerrar, para que el entry point las llame sin saberlo.
+
 ## Cierre de singletons
 
 Si el tipo de un singleton tiene `Close() error` (como `io.Closer`) o `Close()`,
@@ -762,7 +789,8 @@ func NewmanApplication(srv *http.Server) error {
   `Close` que llame al del campo.
 
 Si solo usas el container, llama tú a `newmanClose()` (generado) al terminar.
-No debe correr mientras se resuelven módulos.
+No debe correr mientras se resuelven módulos. Sin `NewmanApplication` lo llama
+[tu entry point](#otro-entry-point-newmanstart-y-newmanclose).
 
 Si ya cerrabas a mano en `NewmanApplication`, quita ese cierre: un segundo
 `Close` puede devolver error según el tipo (`*os.File`, por ejemplo).
@@ -932,7 +960,8 @@ Los errores de `Close` al terminar `runApp` llegan igual, como
 ```
 newman [flags] [packages]
 
-  -out file   archivo de salida (por defecto: newman_gen.go junto a NewmanApplication)
+  -out file   archivo de salida (por defecto: newman_gen.go junto a NewmanApplication
+              o, si no hay, junto a NewmanScope)
   -tags list  build tags adicionales, separados por comas (se suman a los de GOFLAGS)
   -dot file   escribe además el grafo en formato Graphviz DOT
   -dry-run    imprime el código generado en stdout en lugar de escribirlo
@@ -993,12 +1022,12 @@ newman: newman_gen.go is out of date; run go generate
   ```
 
 - Con `NewmanApplication`, `-out` tiene que estar en su paquete, porque ahí va
-  `runApp` (NM005). Sin `NewmanApplication` debes indicar `-out` dentro de uno de los paquetes
-  analizados; entonces se genera todo menos `runApp`: el container,
-  `newmanReplace` y, cuando corresponde, `newmanClose` (si algún singleton
-  tiene `Close`) y `newmanBeginScope` (si hay scopes; `NewmanScope` va
-  entonces en el paquete de `-out`). `//newman:eager` no tiene efecto ahí y
-  newman lo avisa.
+  `runApp` (NM005). Sin `NewmanApplication`, el archivo va junto a
+  `NewmanScope`, o en `-out`, que debe estar dentro de uno de los paquetes
+  analizados (y en el de `NewmanScope`, si lo hay). Si no hay ninguno de los
+  dos, `-out` es obligatorio (NM003). Entonces se genera todo menos `runApp`:
+  el container, `newmanReplace`, `newmanStart`, `newmanClose` y, si hay
+  scopes, `newmanBeginScope`.
 - Con `-inspect`, el JSON trae además `program`: el paquete de salida,
   `NewmanApplication` y `NewmanScope` con sus parámetros, y los módulos en orden
   de inicialización (las dependencias primero; el `id` de un módulo es su
@@ -1011,7 +1040,8 @@ newman: newman_gen.go is out of date; run go generate
   el paquete de salida: `newmanInstance.<method>()`, o `s.<method>()` sobre el
   scope de `newmanBeginScope`, con los argumentos si los tiene; un valor de
   `NewmanScope` es el campo `field` del scope. `replacer` es su método de
-  `newmanReplace(t)`. Así un agente entiende la aplicación con una sola
+  `newmanReplace(t)`. `start` y `close` nombran `newmanStart` y
+  `newmanClose` cuando existen. Así un agente entiende la aplicación con una sola
   llamada, y otra herramienta puede generar código que use los módulos.
   Escribe el archivo como sin `-inspect`; para no escribir nada, combínalo con
   `-check`.
@@ -1028,8 +1058,6 @@ Extracto de [examples/basic/newman_gen.go](examples/basic/newman_gen.go):
 
 ```go
 // Code generated by newman. DO NOT EDIT.
-
-//go:build !newmangen
 
 package main
 
@@ -1120,8 +1148,8 @@ func (m *newmanModules) userServiceFactory() (out *UserService, err error) {
 - Si dos constructores tienen el mismo nombre en paquetes distintos
   (`user.NewRepositorySingleton`, `order.NewRepositorySingleton`), los métodos
   se prefijan con el paquete: `userRepositorySingleton`, `orderRepositorySingleton`.
-- La restricción `//go:build !newmangen` excluye el archivo generado del
-  análisis: un `newman_gen.go` desactualizado nunca impide regenerar.
+- newman deja fuera del análisis los archivos que generó (los reconoce por la
+  primera línea): un `newman_gen.go` desactualizado nunca impide regenerar.
 
 ## El container en runtime
 
@@ -1239,7 +1267,7 @@ identificador de un tipo, provoca `panic`.
   alguno necesita el container, pásalo como argumento.
 - Si una construcción entra en pánico, el pánico se propaga; un singleton que
   entra en pánico se reintenta en la siguiente resolución.
-- Reservado: el build tag `newmangen` y los identificadores `runApp`,
+- Reservado: los identificadores `runApp`, `newmanStart`,
   `newmanContainer`, `newmanClose`, `newmanReplace`, `newmanReplacer`,
   `newmanReplacements`, `newmanModules`, `newmanInstance`, `newmanBeginScope`
   y `newmanScope` en el paquete de salida.
@@ -1256,7 +1284,8 @@ internal/depgraph/      paso 2: DAG con github.com/dominikbraun/graph (PreventCy
                         el grafo en DOT, escrito en un orden fijo
 internal/codegen/       paso 3: genera newman_gen.go (módulos, container, runApp, scope) y
                         los newman_structs_gen.go de los módulos desde structs + gofmt
-internal/generator/     orquesta los tres pasos y elige el paquete de salida
+gen/                    API pública: orquesta los tres pasos, elige el paquete de salida
+                        y verifica que el resultado compila
 internal/diag/          diagnósticos estilo compilador, con sus códigos y su documentación
 examples/               ejemplos ejecutables
 ```
@@ -1273,7 +1302,7 @@ examples/               ejemplos ejecutables
   `funcs`; store, servicio y controller escritos como structs, sin
   constructores, con `Init` y un campo excluido con `newman:"-"`, y un
   reemplazo en pruebas.
-- [internal/generator/testdata](internal/generator/testdata): un fixture por
+- [gen/testdata](gen/testdata): un fixture por
   caso de error (ciclo, auto-ciclo, faltante, duplicado, firmas inválidas,
   no exportados, dos aplicaciones, identificadores reservados, archivo generado
   obsoleto, colisiones de imports, dependencia cautiva, instancias con
@@ -1288,7 +1317,7 @@ go run ./examples/multipkg
 APP_DSN=invalid go run ./examples/multipkg   # newman: config.NewConfigSingleton: APP_DSN is invalid
 
 go test ./...                  # incluye un test que falla si los newman_gen.go están desactualizados
-go test ./internal/generator -update   # reescribe los newman_gen.go de los ejemplos y los .golden de los fixtures
+go test ./gen -update   # reescribe los newman_gen.go de los ejemplos y los .golden de los fixtures
 go test ./internal/diag -update        # reescribe doc/diagnostics.md desde internal/diag/codes.go
 GOTOOLCHAIN=go1.27.4 go test ./...     # la misma suite con otra versión de Go; al salir una, sube golang.org/x/tools
 ```
@@ -1335,6 +1364,40 @@ construye menos objetos. dig y fx no tienen factories.
 ³ [`bench/scope`](bench/scope): `newmanBeginScope`, un handler cuyos dos
 repositorios comparten la transacción del scope, y `End`, que la confirma. La
 diferencia es la asignación del scope y el lock de su slot lazy.
+
+## Como librería: `gen`
+
+[`github.com/gucodero/newman/gen`](gen/gen.go) corre newman desde otro
+programa, como hace netman para encadenar tagman, newman y su propio
+generador en memoria:
+
+```go
+res, err := gen.Run(ctx, gen.Config{Dir: dir, Patterns: []string{"./..."}, Overlay: previos})
+if err != nil { ... }      // no se pudo correr: falta go, se canceló ctx
+if !res.OK() { ... }       // problemas en el código: res.Diagnostics
+siguiente := res.Overlay() // los archivos nuevos, sin escribirlos
+err = res.Write()          // o res.Check(), como -check
+```
+
+`Config.Overlay` son archivos que todavía no existen en disco (los de un
+generador anterior), `NoVerify` deja la compilación de prueba para quien
+orquesta, y `res.Program` es lo mismo que imprime `-inspect`: con él, otro
+generador sabe cómo llamar a cada módulo desde el paquete de salida. Los
+`Diagnostic` tienen la misma forma JSON que los de tagman.
+
+## Cambios incompatibles
+
+- **v0.6.0:**
+  - El paquete `internal/generator` pasa a ser el paquete público `gen`, con
+    `Run(ctx, Config)` y `Result.Diagnostics` en lugar de un error con los
+    diagnósticos.
+  - Los archivos generados ya no llevan `//go:build !newmangen`: newman deja
+    fuera los suyos con un overlay. Un archivo generado por v0.6 no se puede
+    regenerar con v0.5 (lo trata como código tuyo, NM108): borra el
+    `newman_gen.go` si vuelves atrás.
+  - Sin `NewmanApplication`, el archivo va junto a `NewmanScope` sin necesitar
+    `-out`, y declara `newmanStart` y `newmanClose`, que pasan a estar
+    reservados. `//newman:eager` ya no avisa NM206 en ese caso.
 
 ## Licencia
 

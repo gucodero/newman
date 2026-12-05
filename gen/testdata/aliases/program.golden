@@ -1,0 +1,89 @@
+{
+  "package": "github.com/gucodero/newman/gen/testdata/aliases",
+  "application": {
+    "func": "github.com/gucodero/newman/gen/testdata/aliases.NewmanApplication",
+    "file": "main.go",
+    "line": 15,
+    "column": 6,
+    "params": [
+      {
+        "param": "#0",
+        "module": 0,
+        "via": "value"
+      },
+      {
+        "param": "#1",
+        "module": 2,
+        "via": "value"
+      },
+      {
+        "param": "#2",
+        "module": 1,
+        "via": "value"
+      },
+      {
+        "param": "#3",
+        "module": 3,
+        "via": "value"
+      }
+    ]
+  },
+  "modules": [
+    {
+      "id": 0,
+      "type": "*github.com/gucodero/newman/gen/testdata/aliases/sync.Group",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/gen/testdata/aliases/sync.NewGroupSingleton",
+      "file": "sync/sync.go",
+      "line": 5,
+      "column": 6,
+      "dependencies": [],
+      "method": "groupSingleton",
+      "replacer": "GroupSingleton"
+    },
+    {
+      "id": 1,
+      "type": "github.com/gucodero/newman/gen/testdata/aliases/p0.Value",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/gen/testdata/aliases/p0.NewValueSingleton",
+      "file": "p0/p0.go",
+      "line": 5,
+      "column": 6,
+      "dependencies": [],
+      "method": "valueSingleton",
+      "replacer": "ValueSingleton"
+    },
+    {
+      "id": 2,
+      "type": "*github.com/gucodero/newman/gen/testdata/aliases/newman.Engine",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/gen/testdata/aliases/newman.NewEngineFactory",
+      "file": "newman/newman.go",
+      "line": 5,
+      "column": 6,
+      "dependencies": [],
+      "method": "engineFactory",
+      "replacer": "EngineFactory"
+    },
+    {
+      "id": 3,
+      "type": "*sync.Mutex",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/gen/testdata/aliases.NewMutexSingleton",
+      "file": "main.go",
+      "line": 13,
+      "column": 6,
+      "dependencies": [],
+      "method": "mutexSingleton",
+      "replacer": "MutexSingleton"
+    }
+  ]
+}

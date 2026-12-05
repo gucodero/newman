@@ -85,7 +85,7 @@ func TestRefersToGenerated(t *testing.T) {
 }
 
 func fixture(name string) string {
-	return filepath.Join("..", "generator", "testdata", name)
+	return filepath.Join("..", "..", "gen", "testdata", name)
 }
 
 func TestLoadFindsProvidersAndApplication(t *testing.T) {

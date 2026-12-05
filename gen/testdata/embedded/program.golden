@@ -1,0 +1,175 @@
+{
+  "package": "github.com/gucodero/newman/gen/testdata/embedded",
+  "application": {
+    "func": "github.com/gucodero/newman/gen/testdata/embedded.NewmanApplication",
+    "file": "main.go",
+    "line": 48,
+    "column": 6,
+    "params": [
+      {
+        "param": "u",
+        "module": 1,
+        "via": "value"
+      },
+      {
+        "param": "o",
+        "module": 3,
+        "via": "value"
+      },
+      {
+        "param": "a",
+        "module": 6,
+        "via": "value"
+      },
+      {
+        "param": "c",
+        "module": 5,
+        "via": "value"
+      },
+      {
+        "param": "cl",
+        "module": 4,
+        "via": "value"
+      }
+    ]
+  },
+  "close": "newmanClose",
+  "modules": [
+    {
+      "id": 0,
+      "type": "*github.com/gucodero/newman/gen/testdata/embedded.BaseService",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "closes": true,
+      "func": "github.com/gucodero/newman/gen/testdata/embedded.NewBaseService",
+      "struct": "github.com/gucodero/newman/gen/testdata/embedded.BaseService",
+      "file": "main.go",
+      "line": 15,
+      "column": 6,
+      "dependencies": [],
+      "method": "baseService",
+      "replacer": "BaseService"
+    },
+    {
+      "id": 1,
+      "type": "*github.com/gucodero/newman/gen/testdata/embedded.UsersService",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/gen/testdata/embedded.NewUsersService",
+      "struct": "github.com/gucodero/newman/gen/testdata/embedded.UsersService",
+      "file": "main.go",
+      "line": 29,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "BaseService",
+          "module": 0,
+          "via": "value"
+        }
+      ],
+      "method": "usersService",
+      "replacer": "UsersService"
+    },
+    {
+      "id": 2,
+      "type": "*net/http.Client",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/gen/testdata/embedded.NewHTTPClientSingleton",
+      "file": "main.go",
+      "line": 40,
+      "column": 6,
+      "dependencies": [],
+      "method": "httpClientSingleton",
+      "replacer": "HTTPClientSingleton"
+    },
+    {
+      "id": 3,
+      "type": "*github.com/gucodero/newman/gen/testdata/embedded.OrdersService",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/gen/testdata/embedded.NewOrdersService",
+      "struct": "github.com/gucodero/newman/gen/testdata/embedded.OrdersService",
+      "file": "main.go",
+      "line": 31,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "BaseService",
+          "module": 0,
+          "via": "value"
+        }
+      ],
+      "method": "ordersService",
+      "replacer": "OrdersService"
+    },
+    {
+      "id": 4,
+      "type": "*github.com/gucodero/newman/gen/testdata/embedded.Close",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/gen/testdata/embedded.NewClose",
+      "struct": "github.com/gucodero/newman/gen/testdata/embedded.Close",
+      "file": "main.go",
+      "line": 46,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "Users",
+          "module": 1,
+          "via": "value"
+        }
+      ],
+      "method": "close2",
+      "replacer": "Close2"
+    },
+    {
+      "id": 5,
+      "type": "*github.com/gucodero/newman/gen/testdata/embedded.Client",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/gen/testdata/embedded.NewClient",
+      "struct": "github.com/gucodero/newman/gen/testdata/embedded.Client",
+      "file": "main.go",
+      "line": 43,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "Client",
+          "module": 2,
+          "via": "value"
+        }
+      ],
+      "method": "client",
+      "replacer": "Client"
+    },
+    {
+      "id": 6,
+      "type": "*github.com/gucodero/newman/gen/testdata/embedded.AuditService",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "closes": true,
+      "func": "github.com/gucodero/newman/gen/testdata/embedded.NewAuditService",
+      "struct": "github.com/gucodero/newman/gen/testdata/embedded.AuditService",
+      "file": "main.go",
+      "line": 34,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "BaseService",
+          "module": 0,
+          "via": "value"
+        }
+      ],
+      "method": "auditService",
+      "replacer": "AuditService"
+    }
+  ]
+}

@@ -84,3 +84,35 @@ func (gen *generator) writeRunAppDoc(eager, closes bool) {
 		gen.printf("// (see newmanClose) and adds their errors to the result.\n")
 	}
 }
+
+// writeStart writes newmanStart, for a program without NewmanApplication
+// whose entry point is another, such as the serve function of netman: it
+// builds the eager singletons, as runApp does first. closes says whether
+// newmanClose exists; if not, it writes one that does nothing, so that such
+// an entry point can always call both.
+func (gen *generator) writeStart(closes bool) {
+	var eager []*module
+	for _, m := range gen.order {
+		if m.p.Eager {
+			eager = append(eager, m)
+		}
+	}
+	gen.printf("// newmanStart builds the singletons marked with //newman:eager,\n")
+	gen.printf("// dependencies first, so that the program fails at start-up rather than on\n")
+	gen.printf("// first use, and returns the first construction error. Without\n")
+	gen.printf("// %s, the entry point of the program calls it before using\n", analysis.ApplicationName)
+	gen.printf("// the modules, and newmanClose when it is done.\n")
+	gen.printf("func newmanStart() error {\n")
+	if len(eager) > 0 {
+		gen.printf("m := &newmanInstance\n")
+		for _, m := range eager {
+			gen.printf("if _, err := m.%s(); err != nil {\nreturn err\n}\n", m.method)
+		}
+	}
+	gen.printf("return nil\n}\n\n")
+	if !closes {
+		gen.printf("// newmanClose would close the singletons with a Close method; there are\n")
+		gen.printf("// none, so it does nothing.\n")
+		gen.printf("func newmanClose() error { return nil }\n\n")
+	}
+}

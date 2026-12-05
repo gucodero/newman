@@ -37,6 +37,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -47,8 +48,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/gucodero/newman/gen"
 	"github.com/gucodero/newman/internal/diag"
-	"github.com/gucodero/newman/internal/generator"
 )
 
 func main() {
@@ -58,7 +59,7 @@ func main() {
 func run(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("newman", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	out := fs.String("out", "", "output file (default: "+generator.DefaultFilename+" next to NewmanApplication)")
+	out := fs.String("out", "", "output file (default: "+gen.DefaultFilename+" next to NewmanApplication)")
 	tags := fs.String("tags", "", "comma-separated extra build tags")
 	dot := fs.String("dot", "", "write the dependency graph in Graphviz DOT format to this file")
 	dryRun := fs.Bool("dry-run", false, "print the generated code instead of writing it")
@@ -97,7 +98,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "newman:", err)
 		return 1
 	}
-	cfg := generator.Config{Dir: cwd, Patterns: fs.Args(), Output: *out}
+	cfg := gen.Config{Dir: cwd, Patterns: fs.Args(), Output: *out}
 	for t := range strings.SplitSeq(*tags, ",") {
 		if t = strings.TrimSpace(t); t != "" {
 			cfg.Tags = append(cfg.Tags, t)
@@ -105,7 +106,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	o := generate(cfg, *dot, *dryRun, *check, stdout)
 	if *inspect && o.res != nil {
-		o.program = o.res.Describe()
+		o.program = o.res.Program
 	}
 	if *asJSON {
 		o.writeJSON(stdout)
@@ -118,7 +119,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 // outcome is what a run did, written as text or as JSON.
 type outcome struct {
 	status int // exit status
-	diags  diag.List
+	diags  gen.Diagnostics
 	err    string // a failure that is not a diagnostic, without "newman: "
 	// path and modules describe the generated file, when there is one.
 	path    string
@@ -127,8 +128,8 @@ type outcome struct {
 	// files are the other generated files: the constructors of struct
 	// modules.
 	files   []fileOutcome
-	res     *generator.Result // nil when generation failed
-	program *generator.Program
+	res     *gen.Result // nil when generation failed
+	program *gen.Program
 }
 
 // fileStatus is what happened to the generated file.
@@ -153,19 +154,19 @@ type fileOutcome struct {
 }
 
 // generate runs the generator and does what the flags ask with the result.
-func generate(cfg generator.Config, dot string, dryRun, check bool, stdout io.Writer) *outcome {
+func generate(cfg gen.Config, dot string, dryRun, check bool, stdout io.Writer) *outcome {
 	o := &outcome{}
-	res, err := generator.Run(cfg)
+	res, err := gen.Run(context.Background(), cfg)
 	if err != nil {
-		if diags, ok := generator.AsDiagnostics(err); ok {
-			o.diags = diags
-		} else {
-			o.err = strings.TrimPrefix(err.Error(), "newman: ")
-		}
+		o.err, o.status = strings.TrimPrefix(err.Error(), "newman: "), 1
+		return o
+	}
+	o.diags = res.Diagnostics
+	if !res.OK() {
 		o.status = 1
 		return o
 	}
-	o.res, o.diags, o.path, o.modules = res, res.Warnings, res.Path, len(res.Graph.Order)
+	o.res, o.path, o.modules = res, res.Path, len(res.Program.Modules)
 	if dot != "" {
 		if err := writeDOT(res, dot); err != nil {
 			o.err, o.status = "writing DOT graph: "+err.Error(), 1
@@ -208,9 +209,9 @@ func generate(cfg generator.Config, dot string, dryRun, check bool, stdout io.Wr
 }
 
 // writeDOT writes the dependency graph to path in Graphviz DOT format.
-func writeDOT(res *generator.Result, path string) error {
+func writeDOT(res *gen.Result, path string) error {
 	var buf bytes.Buffer
-	if err := res.Graph.WriteDOT(&buf); err != nil {
+	if err := res.WriteDOT(&buf); err != nil {
 		return err
 	}
 	return os.WriteFile(path, buf.Bytes(), 0o644)
@@ -287,24 +288,13 @@ func (o *outcome) writeText(w io.Writer, cwd string) {
 const jsonVersion = 1
 
 type jsonOutcome struct {
-	Version     int              `json:"version"`
-	OK          bool             `json:"ok"`
-	Error       string           `json:"error,omitempty"`
-	Diagnostics []jsonDiagnostic `json:"diagnostics"`
-	Output      *jsonOutput      `json:"output,omitempty"`
+	Version     int             `json:"version"`
+	OK          bool            `json:"ok"`
+	Error       string          `json:"error,omitempty"`
+	Diagnostics gen.Diagnostics `json:"diagnostics"`
+	Output      *jsonOutput     `json:"output,omitempty"`
 	// Program is there with -inspect, when generation succeeds.
-	Program *generator.Program `json:"program,omitempty"`
-}
-
-type jsonDiagnostic struct {
-	File     string   `json:"file,omitempty"`
-	Line     int      `json:"line,omitempty"`
-	Column   int      `json:"column,omitempty"`
-	Severity string   `json:"severity"`
-	Code     string   `json:"code"`
-	Message  string   `json:"message"`
-	Details  []string `json:"details,omitempty"`
-	Doc      string   `json:"doc"`
+	Program *gen.Program `json:"program,omitempty"`
 }
 
 type jsonOutput struct {
@@ -323,14 +313,9 @@ type jsonFile struct {
 // writeJSON writes the outcome for programs: absolute paths, and every
 // diagnostic with its code and the address of its documentation.
 func (o *outcome) writeJSON(w io.Writer) {
-	j := jsonOutcome{Version: jsonVersion, OK: o.status == 0, Error: o.err, Diagnostics: []jsonDiagnostic{}, Program: o.program}
-	for _, d := range o.diags {
-		info, _ := diag.Explain(d.Code)
-		j.Diagnostics = append(j.Diagnostics, jsonDiagnostic{
-			File: d.Pos.Filename, Line: d.Pos.Line, Column: d.Pos.Column,
-			Severity: d.Severity.String(), Code: string(d.Code), Message: d.Message, Details: d.Details,
-			Doc: info.URL(),
-		})
+	j := jsonOutcome{Version: jsonVersion, OK: o.status == 0, Error: o.err, Diagnostics: o.diags, Program: o.program}
+	if j.Diagnostics == nil {
+		j.Diagnostics = gen.Diagnostics{}
 	}
 	if o.file != fileNone {
 		j.Output = &jsonOutput{File: o.path, Status: o.file, Modules: o.modules}

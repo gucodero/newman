@@ -47,8 +47,13 @@ func (gen *generator) writeClose() bool {
 	gen.printf("// newmanClose closes the singletons that were built and have a Close\n")
 	gen.printf("// method, dependents first. It empties them and the singletons that use\n")
 	gen.printf("// them, so the next resolution builds them again; other singletons stay.\n")
-	gen.printf("// runApp calls it before returning; call it yourself if you only use\n")
-	gen.printf("// newmanContainer. It must not run while modules are being resolved.\n")
+	if gen.g.Application != nil {
+		gen.printf("// runApp calls it before returning; call it yourself if you only use\n")
+		gen.printf("// newmanContainer. It must not run while modules are being resolved.\n")
+	} else {
+		gen.printf("// The entry point of the program calls it when it is done, after\n")
+		gen.printf("// newmanStart. It must not run while modules are being resolved.\n")
+	}
 	gen.printf("func newmanClose() error {\nreturn newmanInstance.close()\n}\n\n")
 	gen.printf("// close implements newmanClose. Every Close runs even if another fails;\n")
 	gen.printf("// their errors are joined.\n")

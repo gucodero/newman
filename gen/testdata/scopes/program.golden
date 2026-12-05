@@ -1,0 +1,227 @@
+{
+  "package": "github.com/gucodero/newman/gen/testdata/scopes",
+  "application": {
+    "func": "github.com/gucodero/newman/gen/testdata/scopes.NewmanApplication",
+    "file": "main.go",
+    "line": 82,
+    "column": 6,
+    "params": [
+      {
+        "param": "db",
+        "module": 2,
+        "via": "value"
+      }
+    ]
+  },
+  "scope": {
+    "func": "github.com/gucodero/newman/gen/testdata/scopes.NewmanScope",
+    "file": "main.go",
+    "line": 23,
+    "column": 6,
+    "params": [
+      {
+        "param": "ctx",
+        "module": 1,
+        "via": "value"
+      },
+      {
+        "param": "id",
+        "module": 0,
+        "via": "value"
+      }
+    ]
+  },
+  "modules": [
+    {
+      "id": 0,
+      "type": "github.com/gucodero/newman/gen/testdata/scopes.RequestID",
+      "kind": "input",
+      "lifetime": "scoped",
+      "inScope": true,
+      "func": "github.com/gucodero/newman/gen/testdata/scopes.NewmanScope",
+      "file": "main.go",
+      "line": 23,
+      "column": 39,
+      "dependencies": [],
+      "field": "id"
+    },
+    {
+      "id": 1,
+      "type": "context.Context",
+      "kind": "input",
+      "lifetime": "scoped",
+      "inScope": true,
+      "func": "github.com/gucodero/newman/gen/testdata/scopes.NewmanScope",
+      "file": "main.go",
+      "line": 23,
+      "column": 18,
+      "dependencies": [],
+      "field": "ctx"
+    },
+    {
+      "id": 2,
+      "type": "*github.com/gucodero/newman/gen/testdata/scopes.DB",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/gen/testdata/scopes.NewDBSingleton",
+      "file": "main.go",
+      "line": 27,
+      "column": 6,
+      "dependencies": [],
+      "method": "dbSingleton",
+      "replacer": "DBSingleton"
+    },
+    {
+      "id": 3,
+      "type": "*github.com/gucodero/newman/gen/testdata/scopes.Tx",
+      "kind": "constructor",
+      "lifetime": "scoped",
+      "inScope": true,
+      "closes": true,
+      "func": "github.com/gucodero/newman/gen/testdata/scopes.NewTxScoped",
+      "file": "main.go",
+      "line": 32,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "ctx",
+          "module": 1,
+          "via": "value"
+        },
+        {
+          "param": "db",
+          "module": 2,
+          "via": "value"
+        },
+        {
+          "param": "id",
+          "module": 0,
+          "via": "value"
+        }
+      ],
+      "method": "txScoped",
+      "replacer": "TxScoped"
+    },
+    {
+      "id": 4,
+      "type": "*github.com/gucodero/newman/gen/testdata/scopes.Repo",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": true,
+      "func": "github.com/gucodero/newman/gen/testdata/scopes.NewRepoFactory",
+      "file": "main.go",
+      "line": 52,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "tx",
+          "module": 3,
+          "via": "value"
+        }
+      ],
+      "method": "repoFactory",
+      "replacer": "RepoFactory"
+    },
+    {
+      "id": 5,
+      "type": "github.com/gucodero/newman/gen/testdata/scopes.Clock",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/gen/testdata/scopes.NewClockFactory",
+      "file": "main.go",
+      "line": 63,
+      "column": 6,
+      "dependencies": [],
+      "method": "clockFactory",
+      "replacer": "ClockFactory"
+    },
+    {
+      "id": 6,
+      "type": "*github.com/gucodero/newman/gen/testdata/scopes.Audit",
+      "kind": "constructor",
+      "lifetime": "scoped",
+      "inScope": true,
+      "closes": true,
+      "func": "github.com/gucodero/newman/gen/testdata/scopes.NewAuditScoped",
+      "file": "main.go",
+      "line": 57,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "id",
+          "module": 0,
+          "via": "value"
+        }
+      ],
+      "method": "auditScoped",
+      "replacer": "AuditScoped"
+    },
+    {
+      "id": 7,
+      "type": "*github.com/gucodero/newman/gen/testdata/scopes.Service",
+      "kind": "constructor",
+      "lifetime": "scoped",
+      "inScope": true,
+      "func": "github.com/gucodero/newman/gen/testdata/scopes.NewServiceScoped",
+      "file": "main.go",
+      "line": 73,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "users",
+          "module": 4,
+          "via": "value"
+        },
+        {
+          "param": "orders",
+          "module": 4,
+          "via": "value"
+        },
+        {
+          "param": "more",
+          "module": 4,
+          "via": "provider"
+        },
+        {
+          "param": "audit",
+          "module": 6,
+          "via": "value"
+        },
+        {
+          "param": "id",
+          "module": 0,
+          "via": "provider"
+        },
+        {
+          "param": "#5",
+          "module": 5,
+          "via": "value"
+        }
+      ],
+      "method": "serviceScoped",
+      "replacer": "ServiceScoped"
+    },
+    {
+      "id": 8,
+      "type": "*github.com/gucodero/newman/gen/testdata/scopes.Handler",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": true,
+      "func": "github.com/gucodero/newman/gen/testdata/scopes.NewHandlerFactory",
+      "file": "main.go",
+      "line": 80,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "svc",
+          "module": 7,
+          "via": "value"
+        }
+      ],
+      "method": "handlerFactory",
+      "replacer": "HandlerFactory"
+    }
+  ]
+}
