@@ -263,6 +263,13 @@ func TestGenerateCompiles(t *testing.T) {
 			"// allPool provides store.Pools (factory): every module of type *pg.Pool.",
 			"return store.Pools{p0}, nil",
 		}},
+		{"configrules", "", []string{
+			"func (m *newmanModules) httpClient() (*HTTPClient, error) {",
+			"newman.Bind[*HTTPClient](m.container, newman.ScopeSingleton, m.httpClient)",
+			"newman.Bind[*UsersHandler](m.container, newman.ScopeFactory, m.usersHandler)",
+			"func (m *newmanModules) usersHandler() (out *UsersHandler, err error) {",
+			"func (r newmanReplacer) UsersHandler(v func() (*UsersHandler, error)) {",
+		}},
 		{"scopeclash", "", []string{
 			// The second value takes the name input1, which the first one
 			// has; the third is named like a module and the fourth like End.
@@ -404,6 +411,20 @@ func TestGenerateErrors(t *testing.T) {
 			"main.go:9:24: newman: NewmanApplication cannot depend on main.RequestID (parameter #0 of main.NewmanScope)",
 		}},
 		{"twoapps", []string{"NewmanApplication is declared in 2 packages", "declared at two/two.go:3:6"}},
+		{"configconflict", []string{
+			"main.go:7:6: newman: main.NewHTTPClient matches 2 rules; a constructor must match one (NM602)",
+			"main.go:12:6: newman: main.NewDBSingleton matches 2 rules; a constructor must match one (NM602)",
+			"the convention New<Name>Singleton",
+		}},
+		{"configbad", []string{
+			"newman.yaml:1:10: newman: unsupported version 2; this newman reads version 1 (NM601)",
+			`newman.yaml:3:12: newman: funcs "Make*Client" must start with New, like the name of every constructor (NM601)`,
+			`newman.yaml:5:12: newman: funcs "New[Client" is not a valid pattern`,
+			`newman.yaml:6:15: newman: unknown lifetime "forever"; it is singleton, factory or scoped (NM601)`,
+			"newman.yaml:7:5: newman: a rule needs funcs",
+			`newman.yaml:8:5: newman: unknown key "scope" in a rule; the keys are funcs, packages, lifetime (NM601)`,
+			`newman.yaml:10:15: newman: packages "a/.../b" must be an import path`,
+		}},
 		{"mainctor", []string{"tool/main.go:6:6: newman: constructor main.NewToolSingleton is declared in another main package"}},
 		{"reserved", []string{"main.go:3:6: newman: newmanContainer is reserved"}},
 		{"noapp", []string{"newman: no NewmanApplication function found; declare one or pass -out"}},
@@ -514,8 +535,8 @@ func TestGenerateErrors(t *testing.T) {
 			"main.go:71:1: newman: duplicate //newman:eager",
 			"main.go:74:1: newman: unknown directive //newman:frobnicate; the directives are //newman:named, //newman:inject, //newman:eager, //newman:bind, //newman:arg",
 			// init and _ are not in the scope of the package.
-			"main.go:79:1: newman: newman directives are only allowed on constructors (New<Name>Factory, New<Name>Singleton, New<Name>Scoped) and on NewmanApplication; init is neither",
-			"main.go:82:1: newman: newman directives are only allowed on constructors (New<Name>Factory, New<Name>Singleton, New<Name>Scoped) and on NewmanApplication; _ is neither",
+			"main.go:79:1: newman: newman directives are only allowed on constructors (New<Name>Factory, New<Name>Singleton, New<Name>Scoped, or matched by a rule of newman.yaml) and on NewmanApplication; init is neither",
+			"main.go:82:1: newman: newman directives are only allowed on constructors (New<Name>Factory, New<Name>Singleton, New<Name>Scoped, or matched by a rule of newman.yaml) and on NewmanApplication; _ is neither",
 		}},
 	}
 	for _, tt := range tests {

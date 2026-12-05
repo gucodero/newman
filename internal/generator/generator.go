@@ -13,6 +13,7 @@ import (
 
 	"github.com/gucodero/newman/internal/analysis"
 	"github.com/gucodero/newman/internal/codegen"
+	"github.com/gucodero/newman/internal/config"
 	"github.com/gucodero/newman/internal/depgraph"
 	"github.com/gucodero/newman/internal/diag"
 )
@@ -55,14 +56,27 @@ func Run(cfg Config) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	prog, diags, err := analysis.Load(analysis.Config{
+	conf, diags, err := config.Load(dir)
+	if err != nil {
+		return nil, err
+	}
+	if diags.HasErrors() {
+		return nil, sorted(diags)
+	}
+	var rules []*config.Rule
+	if conf != nil {
+		rules = conf.Rules
+	}
+	prog, adiags, err := analysis.Load(analysis.Config{
 		Dir:      dir,
 		Patterns: cfg.Patterns,
 		Tags:     cfg.Tags,
+		Rules:    rules,
 	})
 	if err != nil {
 		return nil, err
 	}
+	diags = append(diags, adiags...)
 	if diags.HasErrors() {
 		return nil, sorted(diags)
 	}

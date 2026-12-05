@@ -15,6 +15,8 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
+	"github.com/gucodero/newman"
+	"github.com/gucodero/newman/internal/config"
 	"github.com/gucodero/newman/internal/diag"
 )
 
@@ -39,6 +41,13 @@ const (
 	// RuntimePath is the import path of the newman runtime package.
 	RuntimePath = "github.com/gucodero/newman"
 )
+
+// suffixes are those of the conventions, by the lifetime they give.
+var suffixes = map[newman.Scope]string{
+	newman.ScopeFactory:   factorySuffix,
+	newman.ScopeSingleton: singletonSuffix,
+	newman.ScopeScoped:    scopedSuffix,
+}
 
 // GeneratedIdents are the package-level identifiers declared by the generated
 // file. User code may reference them before the file exists, so "undefined"
@@ -69,6 +78,9 @@ type Config struct {
 	Patterns []string
 	// Tags are extra build tags; BuildTag is always added.
 	Tags []string
+	// Rules are those of newman.yaml: other functions that are
+	// constructors.
+	Rules []*config.Rule
 }
 
 // Load loads the packages described by cfg and scans them. Problems in the
@@ -79,9 +91,14 @@ func Load(cfg Config) (*Program, diag.List, error) {
 	if err != nil || diags.HasErrors() {
 		return nil, diags, err
 	}
-	var found declarations
+	found := declarations{rules: cfg.Rules, used: make(map[*config.Rule]bool)}
 	for _, pkg := range pkgs {
 		found.scan(pkg, &diags)
+	}
+	for _, r := range cfg.Rules {
+		if !found.used[r] {
+			diags.Report(diag.UnusedRule, r.Pos, "rule %s of %s matches no function of the scanned packages", r, config.FileName)
+		}
 	}
 
 	prog := &Program{Packages: pkgs, Providers: found.providers}
@@ -144,6 +161,10 @@ type declarations struct {
 	scopes    []*ScopeDecl
 	// appDeclared is set once a NewmanApplication is found, valid or not.
 	appDeclared bool
+	// rules are those of newman.yaml, and used holds the ones that matched a
+	// function.
+	rules []*config.Rule
+	used  map[*config.Rule]bool
 }
 
 // scan adds the declarations of pkg: each package-level function is the
@@ -167,7 +188,7 @@ func (d *declarations) scan(pkg *packages.Package, diags *diag.List) {
 			if sd := scanScope(pkg, fn, ds, diags); sd != nil {
 				d.scopes = append(d.scopes, sd)
 			}
-		} else if s, ok := classifyName(name); ok {
+		} else if s, ok := d.classify(pkg, fn, diags); ok {
 			d.providers = append(d.providers, scanProvider(pkg, fn, s, ds, diags)...)
 		} else if ds.any() {
 			misplaced(ds.pos, name, diags)
@@ -175,10 +196,34 @@ func (d *declarations) scan(pkg *packages.Package, diags *diag.List) {
 	}
 }
 
+// classify says whether fn is a constructor, by the conventions or by a rule
+// of newman.yaml, and the lifetime of its module. A function that more than
+// one of them match is reported, and is not a constructor.
+func (d *declarations) classify(pkg *packages.Package, fn *types.Func, diags *diag.List) (newman.Scope, bool) {
+	var matched []string
+	scope, ok := classifyName(fn.Name())
+	if ok {
+		matched = append(matched, "the convention New<Name>"+suffixes[scope])
+	}
+	for _, r := range d.rules {
+		if r.Match(pkg.PkgPath, fn.Name()) {
+			d.used[r] = true
+			matched = append(matched, fmt.Sprintf("the rule %s at %s", r, r.Pos))
+			scope, ok = r.Lifetime, true
+		}
+	}
+	if len(matched) > 1 {
+		e := diags.Report(diag.RuleConflict, pkg.Fset.Position(fn.Pos()), "%s.%s matches %d rules; a constructor must match one", fn.Pkg().Name(), fn.Name(), len(matched))
+		e.Details = matched
+		return 0, false
+	}
+	return scope, ok
+}
+
 // misplaced reports the directives of a function that is neither a
 // constructor nor the entry point.
 func misplaced(pos token.Position, name string, diags *diag.List) {
-	diags.Report(diag.Misplaced, pos, "newman directives are only allowed on constructors (New<Name>Factory, New<Name>Singleton, New<Name>Scoped) and on %s; %s is neither",
+	diags.Report(diag.Misplaced, pos, "newman directives are only allowed on constructors (New<Name>Factory, New<Name>Singleton, New<Name>Scoped, or matched by a rule of newman.yaml) and on %s; %s is neither",
 		ApplicationName, name)
 }
 
