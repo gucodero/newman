@@ -1,0 +1,1 @@
+main.go:10:6: newman: NewmanApplication must return nothing or error; it returns int

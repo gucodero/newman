@@ -8,11 +8,10 @@ import (
 	"github.com/gucodero/newman/internal/analysis"
 )
 
-// checkScopes fills g.InScope and reports singletons and the application that
-// depend on a module that needs a scope, even through a newman.Provider: they
-// outlive every scope, so there is no scope to take it from.
+// checkScopes reports singletons and the application that depend on a module
+// that needs a scope, even through a newman.Provider: they outlive every
+// scope, so there is no scope to take it from.
 func (b *builder) checkScopes(g *Graph) {
-	markInScope(g)
 	for _, p := range g.Order {
 		if p.Scope == newman.ScopeSingleton && p.Kind() == analysis.KindConstructor {
 			b.checkOutlives(g, "singleton "+p.Name(), p.Name(), p.Params, g.Deps[p],
@@ -25,21 +24,23 @@ func (b *builder) checkScopes(g *Graph) {
 	}
 }
 
-// markInScope fills g.InScope: the scoped modules, the scope inputs and the
-// factories that depend on any module in it. g.Order lists dependencies
-// first, so one pass is enough.
-func markInScope(g *Graph) {
-	for _, p := range g.Order {
+// inScope returns the providers that need a scope: the scoped modules, the
+// scope inputs and the factories that depend on any of them. order lists
+// dependencies first, so one pass is enough.
+func inScope(order []*analysis.Provider, deps map[*analysis.Provider][]*analysis.Provider) map[*analysis.Provider]bool {
+	in := make(map[*analysis.Provider]bool)
+	for _, p := range order {
 		if p.Scope == newman.ScopeScoped {
-			g.InScope[p] = true
+			in[p] = true
 			continue
 		}
-		for _, d := range g.Deps[p] {
-			if g.InScope[d] && p.Scope == newman.ScopeFactory {
-				g.InScope[p] = true
+		for _, d := range deps[p] {
+			if in[d] && p.Scope == newman.ScopeFactory {
+				in[p] = true
 			}
 		}
 	}
+	return in
 }
 
 // checkOutlives reports the first parameter of a consumer that outlives every
@@ -80,13 +81,15 @@ func scopedPath(g *Graph, d *analysis.Provider) (path []string, scoped *analysis
 // warnCaptive warns about singletons that depend on factories: the singleton
 // captures a single instance of the factory's value for its whole life. A
 // newman.Provider of the factory is the fix, so it is not warned about.
+// It runs after checkScopes found no errors: no dependency of a singleton
+// needs a scope.
 func (b *builder) warnCaptive(g *Graph) {
 	for _, p := range b.providers {
 		if p.Scope != newman.ScopeSingleton || p.Kind() != analysis.KindConstructor {
 			continue
 		}
 		for i, dep := range g.Deps[p] {
-			if dep == nil || p.Params[i].Deferred || g.InScope[dep] {
+			if dep == nil || p.Params[i].Deferred {
 				continue
 			}
 			if dep.Kind() == analysis.KindCollection {

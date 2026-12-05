@@ -12,30 +12,40 @@ import (
 	"github.com/gucodero/newman"
 )
 
-// Provider is a constructor discovered by its name, or a parameter of
-// NewmanScope: a scoped module whose value each scope receives when it begins.
+// Provider is a module: what provides the values of a type. There are four
+// kinds, told apart by Kind: a constructor discovered by its name, a
+// parameter of NewmanScope (a scoped module whose value each scope receives
+// when it begins), an interface added by //newman:bind and a newman.All
+// collection.
 type Provider struct {
+	// Func is the constructor: NewmanScope for a scope input, the
+	// constructor of Bound for a module added by //newman:bind, and nil,
+	// like Package, for a collection.
 	Func    *types.Func
 	Package *packages.Package
 	Scope   newman.Scope
-	// Type is the first result of the constructor: the key of the module.
+	// Type is the key of the module: the first result of the constructor.
 	Type types.Type
-	// Params are the constructor's parameters. A module added by
-	// //newman:bind has a single one, with no Var: the module of its
-	// constructor. Scope inputs and collections have none.
+	// Params has one entry per dependency, parallel to depgraph.Graph.Deps,
+	// which generated code reads side by side: the parameters of a
+	// constructor; the module of its constructor, for a module added by
+	// //newman:bind; each module it holds, for a collection. The last two
+	// have no Var. Scope inputs have none.
 	Params []Param
 	// Named is the identifier given with //newman:named, or "" for the
 	// default module of Type.
 	Named string
 	// ReturnsError is true for constructors returning (T, error).
 	ReturnsError bool
-	// Closer says how generated code closes a singleton or a scoped module:
-	// CloseNone, or which Close method its type has. Always CloseNone for
-	// factories and scope inputs.
+	// Closer says how generated code closes the value of a singleton or
+	// scoped constructor: which Close method its type has. It is CloseNone
+	// for everything else.
 	Closer Closer
 	// Input is the parameter of NewmanScope that provides this module, or nil
-	// for a constructor. Func is then NewmanScope.
-	Input *types.Var
+	// for a constructor. Func is then NewmanScope, and InputIndex the position
+	// of the parameter.
+	Input      *types.Var
+	InputIndex int
 	// Eager is set by //newman:eager on a singleton: runApp builds it before
 	// calling NewmanApplication.
 	Eager bool
@@ -48,7 +58,21 @@ type Provider struct {
 	// then the interface; Func, Scope and Named are those of Bound, and its
 	// only parameter needs Bound. Pos is that of the directive.
 	Bound *Provider
-	Pos   token.Position
+	// Pos is where diagnostics about the module point: its constructor, its
+	// parameter of NewmanScope, its //newman:bind directive or, for a
+	// collection, the first parameter that needs it.
+	Pos token.Position
+}
+
+// NewCollection returns the module of type all, a newman.All[elem], that
+// holds elems in that order. pos is that of the first parameter that needs
+// it.
+func NewCollection(all, elem types.Type, elems []*Provider, pos token.Position) *Provider {
+	p := &Provider{Scope: newman.ScopeFactory, Type: all, Elem: elem, Pos: pos}
+	for _, q := range elems {
+		p.Params = append(p.Params, Param{Need: q.Type, Inject: q.Named})
+	}
+	return p
 }
 
 // Kind says where a module comes from.
@@ -98,8 +122,8 @@ func (p *Provider) TakesArgs() bool {
 }
 
 // Name returns the package-qualified constructor name, e.g.
-// "repository.NewUserRepositorySingleton", or "main.NewmanScope" for a
-// scope input.
+// "repository.NewUserRepositorySingleton"; "main.NewmanScope" for a scope
+// input and "newman.All" for a collection, which has no constructor.
 func (p *Provider) Name() string {
 	if p.Kind() == KindCollection {
 		return "newman.All"
@@ -126,7 +150,7 @@ func (p *Provider) KeyString() string {
 func (p *Provider) Describe() string {
 	switch p.Kind() {
 	case KindInput:
-		return fmt.Sprintf("%s (parameter %s of %s)", p.KeyString(), p.Input.Name(), p.Name())
+		return fmt.Sprintf("%s (parameter %s of %s)", p.KeyString(), p.InputLabel(), p.Name())
 	case KindBound:
 		return fmt.Sprintf("%s (%s, %s, //newman:bind)", p.KeyString(), p.Name(), p.Scope)
 	case KindCollection:
@@ -135,9 +159,12 @@ func (p *Provider) Describe() string {
 	return fmt.Sprintf("%s (%s, %s)", p.KeyString(), p.Name(), p.Scope)
 }
 
+// InputLabel names the parameter of NewmanScope of a scope input in
+// diagnostics, like Param.Label.
+func (p *Provider) InputLabel() string { return varLabel(p.Input, p.InputIndex) }
+
 // Application is the NewmanApplication entry point.
 type Application struct {
-	Func    *types.Func
 	Package *packages.Package
 	// Params are as in Provider; none is an argument.
 	Params       []Param
@@ -184,8 +211,8 @@ type Param struct {
 	Arg bool
 }
 
-// Name is the name of the parameter, or "" when it has none.
-func (q Param) Name() string {
+// name is the name of the parameter, or "" when it has none.
+func (q Param) name() string {
 	if q.Var == nil {
 		return ""
 	}
@@ -194,11 +221,15 @@ func (q Param) Name() string {
 
 // Label names the parameter in diagnostics: its name, or #<index> when it has
 // none.
-func (q Param) Label() string {
-	if name := q.Name(); name != "" && name != "_" {
-		return name
+func (q Param) Label() string { return varLabel(q.Var, q.Index) }
+
+// varLabel names a parameter in diagnostics: its name or, when it has none
+// or it is _, # and its position in the signature.
+func varLabel(v *types.Var, index int) string {
+	if v != nil && v.Name() != "" && v.Name() != "_" {
+		return v.Name()
 	}
-	return "#" + strconv.Itoa(q.Index)
+	return "#" + strconv.Itoa(index)
 }
 
 // newParams describes the parameters of a signature: each needs the module of
@@ -208,7 +239,7 @@ func newParams(fset *token.FileSet, sig *types.Signature) []Param {
 	for i := range out {
 		v := sig.Params().At(i)
 		out[i] = Param{Var: v, Index: i, Pos: fset.Position(v.Pos()), Need: v.Type()}
-		if t, args, ok := ProvidedType(v.Type()); ok {
+		if t, args, ok := providedType(v.Type()); ok {
 			out[i].Need, out[i].Deferred, out[i].ProviderArgs = t, true, args
 		}
 	}

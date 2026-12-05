@@ -70,6 +70,7 @@ func (gen *generator) writeInstance() {
 			typ = gen.providerType(m.p)
 			provide = fmt.Sprintf("func() (%s, error) { return m.%s, nil }", typ, m.method)
 		}
+		typ = gen.inBody(typ, "m")
 		if m.p.Named != "" {
 			gen.printf("%s.BindNamed[%s](m.container, %q, %s.%s, %s)\n", nm, typ, m.p.Named, nm, scope, provide)
 		} else {

@@ -69,10 +69,6 @@ type Config struct {
 	Patterns []string
 	// Tags are extra build tags; BuildTag is always added.
 	Tags []string
-	// Env overrides the environment of the underlying go command.
-	Env []string
-	// Overlay replaces file contents, as in packages.Config.Overlay.
-	Overlay map[string][]byte
 }
 
 // Load loads the packages described by cfg and scans them. Problems in the
@@ -103,7 +99,7 @@ func Load(cfg Config) (*Program, diag.List, error) {
 		return a.Name() < b.Name()
 	})
 	prog.Application = single(found.apps, ApplicationName, "exactly one is allowed", &diags)
-	if len(found.apps) == 0 {
+	if !found.appDeclared {
 		for _, p := range prog.Providers {
 			if p.Eager {
 				diags.Warnf(p.Pos, "//newman:eager on %s has no effect: runApp builds eager singletons, and there is no %s", p.Name(), ApplicationName)
@@ -125,9 +121,7 @@ func loadPackages(cfg Config) ([]*packages.Package, diag.List, error) {
 		Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax |
 			packages.NeedTypes | packages.NeedTypesInfo | packages.NeedImports,
 		Dir:        cfg.Dir,
-		Env:        cfg.Env,
 		BuildFlags: []string{"-tags=" + strings.Join(tags, ",")},
-		Overlay:    cfg.Overlay,
 	}
 	pkgs, err := packages.Load(pcfg, patterns...)
 	if err != nil {
@@ -148,6 +142,8 @@ type declarations struct {
 	providers []*Provider
 	apps      []*Application
 	scopes    []*ScopeDecl
+	// appDeclared is set once a NewmanApplication is found, valid or not.
+	appDeclared bool
 }
 
 // scan adds the declarations of pkg: each package-level function is the
@@ -163,6 +159,7 @@ func (d *declarations) scan(pkg *packages.Package, diags *diag.List) {
 		}
 		ds := directives.of(fn)
 		if name == ApplicationName {
+			d.appDeclared = true
 			if app := scanApplication(pkg, fn, ds, diags); app != nil {
 				d.apps = append(d.apps, app)
 			}
@@ -170,13 +167,19 @@ func (d *declarations) scan(pkg *packages.Package, diags *diag.List) {
 			if sd := scanScope(pkg, fn, ds, diags); sd != nil {
 				d.scopes = append(d.scopes, sd)
 			}
-		} else if s, ok := ClassifyName(name); ok {
+		} else if s, ok := classifyName(name); ok {
 			d.providers = append(d.providers, scanProvider(pkg, fn, s, ds, diags)...)
 		} else if ds.any() {
-			diags.Errorf(ds.pos, "newman directives are only allowed on constructors (New<Name>Factory, New<Name>Singleton, New<Name>Scoped) and on %s; %s is neither",
-				ApplicationName, name)
+			misplaced(ds.pos, name, diags)
 		}
 	}
+}
+
+// misplaced reports the directives of a function that is neither a
+// constructor nor the entry point.
+func misplaced(pos token.Position, name string, diags *diag.List) {
+	diags.Errorf(pos, "newman directives are only allowed on constructors (New<Name>Factory, New<Name>Singleton, New<Name>Scoped) and on %s; %s is neither",
+		ApplicationName, name)
 }
 
 // declared is a declaration that a program has at most one of.

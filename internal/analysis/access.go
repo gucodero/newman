@@ -3,14 +3,16 @@ package analysis
 import (
 	"go/token"
 	"go/types"
+	"strings"
 
 	"github.com/gucodero/newman/internal/diag"
 )
 
 // CheckAccess verifies that the generated file, which will live in package
 // out, can legally call every constructor and spell every type involved.
-// It reports unexported constructors or types from other packages and
-// constructors declared in a different main package.
+// It reports unexported constructors or types from other packages, those of
+// internal packages that out cannot import and constructors declared in a
+// different main package.
 func CheckAccess(prog *Program, out *types.Package) (diags diag.List) {
 	a := &accessChecker{out: out, diags: &diags}
 	if s := prog.Scope; s != nil && s.Func.Pkg().Path() != out.Path() {
@@ -38,15 +40,40 @@ func CheckAccess(prog *Program, out *types.Package) (diags diag.List) {
 type accessChecker struct {
 	out   *types.Package
 	diags *diag.List
+	// collections are the newman.All types found so far, each as the first
+	// parameter that needs it writes it, which is how generated code does.
+	collections []types.Type
+}
+
+// written reports whether generated code writes the collection all, which a
+// parameter needs, in another way that out can use: that of an earlier
+// parameter, such as an alias of an element that out cannot name. The first
+// time, and when the first one cannot be used either, it is false: the
+// caller checks all.
+func (a *accessChecker) written(all types.Type) bool {
+	for _, t := range a.collections {
+		if types.Identical(t, all) {
+			return inaccessible(t, a.out) == nil
+		}
+	}
+	a.collections = append(a.collections, all)
+	return false
 }
 
 // checkType reports that out cannot spell t. The message, which says where t
-// is needed, is completed with the unexported type that t uses.
+// is needed, is completed with the name that t uses and out cannot.
 func (a *accessChecker) checkType(pos token.Position, t types.Type, format string, args ...any) {
-	if tn := inaccessible(t, a.out); tn != nil {
-		args = append(args, tn.Pkg().Name(), tn.Name(), tn.Pkg().Path())
-		a.diags.Errorf(pos, format+", which uses %s.%s, unexported in package %s", args...)
+	obj := inaccessible(t, a.out)
+	if obj == nil {
+		return
 	}
+	args = append(args, obj.Pkg().Name(), obj.Name(), obj.Pkg().Path())
+	if !obj.Exported() {
+		a.diags.Errorf(pos, format+", which uses %s.%s, unexported in package %s", args...)
+		return
+	}
+	args = append(args, a.out.Path())
+	a.diags.Errorf(pos, format+", which uses %s.%s, of internal package %s, which package %s cannot import", args...)
 }
 
 // checkConstructor reports a constructor that out cannot call, or whose
@@ -55,6 +82,11 @@ func (a *accessChecker) checkConstructor(p *Provider) {
 	if fpkg := p.Func.Pkg(); fpkg.Path() != a.out.Path() {
 		if fpkg.Name() == "main" {
 			a.diags.Errorf(p.Pos, "constructor %s is declared in another main package (%s) and cannot be imported by %s",
+				p.Name(), fpkg.Path(), a.out.Path())
+			return
+		}
+		if !importable(fpkg.Path(), a.out.Path()) {
+			a.diags.Errorf(p.Pos, "constructor %s is declared in internal package %s, which package %s cannot import",
 				p.Name(), fpkg.Path(), a.out.Path())
 			return
 		}
@@ -74,36 +106,37 @@ func (a *accessChecker) checkConstructor(p *Provider) {
 // Other parameters need a module, whose type is checked with it.
 func (a *accessChecker) checkParams(params []Param, consumer string, everyType bool) {
 	for _, q := range params {
-		if _, isAll := CollectedType(q.Need); isAll {
-			a.checkType(q.Pos, q.Need, "parameter %s of %s needs %s", q.Name(), consumer, TypeString(q.Need))
+		if _, isAll := CollectedType(q.Need); isAll && !a.written(q.Need) {
+			a.checkType(q.Pos, q.Need, "parameter %s of %s needs %s", q.Label(), consumer, TypeString(q.Need))
 		}
 		typ := q.Var.Type()
 		switch {
 		case everyType:
-			a.checkType(q.Pos, typ, "parameter %s of %s has type %s", q.Name(), consumer, TypeString(typ))
+			a.checkType(q.Pos, typ, "parameter %s of %s has type %s", q.Label(), consumer, TypeString(typ))
 		case q.Arg:
-			a.checkType(q.Pos, typ, "parameter %s of %s, marked with //newman:arg, has type %s", q.Name(), consumer, TypeString(typ))
+			a.checkType(q.Pos, typ, "parameter %s of %s, marked with //newman:arg, has type %s", q.Label(), consumer, TypeString(typ))
 		}
 	}
 }
 
-// inaccessible returns the first type name inside t that cannot be referred
-// to from package from, or nil if t can be written there.
-func inaccessible(t types.Type, from *types.Package) *types.TypeName {
-	visible := func(obj types.Object) bool {
-		return obj.Pkg() == nil || obj.Exported() || obj.Pkg().Path() == from.Path()
+// inaccessible returns the first name inside t that package from cannot
+// use, or nil if t can be written there: a type that is unexported or that
+// belongs to an internal package that from cannot import, or an unexported
+// field or method of a type without a name, which is a different type when
+// another package writes it.
+func inaccessible(t types.Type, from *types.Package) types.Object {
+	local := func(obj types.Object) bool { return obj.Pkg() == nil || obj.Pkg().Path() == from.Path() }
+	named := func(obj *types.TypeName, args *types.TypeList) types.Object {
+		if !local(obj) && (!obj.Exported() || !importable(obj.Pkg().Path(), from.Path())) {
+			return obj
+		}
+		return firstInaccessible(args, from)
 	}
 	switch t := t.(type) {
 	case *types.Alias:
-		if !visible(t.Obj()) {
-			return t.Obj()
-		}
-		return firstInaccessible(t.TypeArgs(), from)
+		return named(t.Obj(), t.TypeArgs())
 	case *types.Named:
-		if !visible(t.Obj()) {
-			return t.Obj()
-		}
-		return firstInaccessible(t.TypeArgs(), from)
+		return named(t.Obj(), t.TypeArgs())
 	case *types.Pointer:
 		return inaccessible(t.Elem(), from)
 	case *types.Slice:
@@ -113,44 +146,75 @@ func inaccessible(t types.Type, from *types.Package) *types.TypeName {
 	case *types.Chan:
 		return inaccessible(t.Elem(), from)
 	case *types.Map:
-		if tn := inaccessible(t.Key(), from); tn != nil {
-			return tn
+		if obj := inaccessible(t.Key(), from); obj != nil {
+			return obj
 		}
 		return inaccessible(t.Elem(), from)
 	case *types.Signature:
 		for _, tup := range []*types.Tuple{t.Params(), t.Results()} {
 			for i := 0; i < tup.Len(); i++ {
-				if tn := inaccessible(tup.At(i).Type(), from); tn != nil {
-					return tn
+				if obj := inaccessible(tup.At(i).Type(), from); obj != nil {
+					return obj
 				}
 			}
 		}
 	case *types.Struct:
 		for i := 0; i < t.NumFields(); i++ {
-			if tn := inaccessible(t.Field(i).Type(), from); tn != nil {
-				return tn
+			f := t.Field(i)
+			if !f.Exported() && !local(f) {
+				return f
+			}
+			if obj := inaccessible(f.Type(), from); obj != nil {
+				return obj
 			}
 		}
 	case *types.Interface:
 		for i := 0; i < t.NumExplicitMethods(); i++ {
-			if tn := inaccessible(t.ExplicitMethod(i).Type(), from); tn != nil {
-				return tn
+			m := t.ExplicitMethod(i)
+			if !m.Exported() && !local(m) {
+				return m
+			}
+			if obj := inaccessible(m.Type(), from); obj != nil {
+				return obj
 			}
 		}
 		for i := 0; i < t.NumEmbeddeds(); i++ {
-			if tn := inaccessible(t.EmbeddedType(i), from); tn != nil {
-				return tn
+			if obj := inaccessible(t.EmbeddedType(i), from); obj != nil {
+				return obj
 			}
 		}
 	}
 	return nil
 }
 
-func firstInaccessible(args *types.TypeList, from *types.Package) *types.TypeName {
+func firstInaccessible(args *types.TypeList, from *types.Package) types.Object {
 	for i := 0; i < args.Len(); i++ {
-		if tn := inaccessible(args.At(i), from); tn != nil {
-			return tn
+		if obj := inaccessible(args.At(i), from); obj != nil {
+			return obj
 		}
 	}
 	return nil
+}
+
+// importable reports whether the package with path from can import path, by
+// the rule of internal directories that the go command applies to modules:
+// a package under a/b/internal can only be imported from a/b and below.
+func importable(path, from string) bool {
+	var parent string
+	switch {
+	case from == "command-line-arguments":
+		// A package given as a list of files: its path says nothing about
+		// where it is. The compiler reports what it cannot import.
+		return true
+	case strings.HasSuffix(path, "/internal"):
+		parent = strings.TrimSuffix(path, "/internal")
+	case strings.Contains(path, "/internal/"):
+		// The last one, which is the most restrictive.
+		parent = path[:strings.LastIndex(path, "/internal/")]
+	case path == "internal", strings.HasPrefix(path, "internal/"):
+		return false // of the standard library
+	default:
+		return true
+	}
+	return from == parent || strings.HasPrefix(from, parent+"/")
 }

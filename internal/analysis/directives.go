@@ -45,9 +45,9 @@ var verbs = []string{verbNamed, verbInject, verbEager, verbBind, verbArg}
 
 var identRE = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.-]*$`)
 
-// ValidIdentifier reports whether s can identify a named module: a letter
+// validIdentifier reports whether s can identify a named module: a letter
 // followed by letters, digits, '_', '-' or '.'.
-func ValidIdentifier(s string) bool { return identRE.MatchString(s) }
+func validIdentifier(s string) bool { return identRE.MatchString(s) }
 
 // funcDirectives are the directives found above one function. The zero value
 // is a function without directives.
@@ -130,9 +130,17 @@ func collectDirectives(pkg *packages.Package, diags *diag.List) directiveSet {
 			if !ok {
 				continue
 			}
-			if ds := parseDirectives(pkg.Fset, list, diags); ds != nil {
-				out[fn] = ds
+			ds := parseDirectives(pkg.Fset, list, diags)
+			if ds == nil {
+				continue
 			}
+			if pkg.Types.Scope().Lookup(fn.Name()) != fn {
+				// init and _ are not in the scope of the package, where
+				// declarations.scan looks for functions.
+				misplaced(ds.pos, fn.Name(), diags)
+				continue
+			}
+			out[fn] = ds
 		}
 		for _, group := range file.Comments {
 			for _, c := range group.List {
@@ -223,7 +231,7 @@ func (p *directiveParser) named(pos token.Position, args []string) {
 	switch {
 	case len(args) != 1:
 		p.errorf(pos, "//newman:named takes exactly one identifier: //newman:named <name>")
-	case !ValidIdentifier(args[0]):
+	case !validIdentifier(args[0]):
 		p.errorf(pos, "invalid identifier %q in //newman:named: %s", args[0], identifierRule)
 	case p.ds.named != "":
 		p.errorf(pos, "duplicate //newman:named; a constructor provides a single module (already named %q)", p.ds.named)
@@ -241,7 +249,7 @@ func (p *directiveParser) inject(pos token.Position, args []string) {
 		switch {
 		case !found || param == "" || name == "":
 			p.errorf(pos, "malformed %q in //newman:inject: use <parameter>=<name>", arg)
-		case !ValidIdentifier(name):
+		case !validIdentifier(name):
 			p.errorf(pos, "invalid identifier %q in //newman:inject: %s", name, identifierRule)
 		case p.ds.inject[param] != "":
 			p.errorf(pos, "parameter %s appears twice in //newman:inject", param)
@@ -293,7 +301,8 @@ func (p *directiveParser) unknown(pos token.Position, verb string) {
 }
 
 // applyInject sets the Inject field of the parameters named by
-// //newman:inject, reporting unknown parameter names.
+// //newman:inject. It reports unknown parameter names and parameters that
+// collect every module of a type, which have no single module to choose.
 func applyInject(ds *funcDirectives, params []Param, what string, diags *diag.List) bool {
 	if len(ds.inject) == 0 {
 		return true
@@ -301,9 +310,9 @@ func applyInject(ds *funcDirectives, params []Param, what string, diags *diag.Li
 	index := make(map[string]int, len(params))
 	var paramNames []string
 	for i, q := range params {
-		if q.Name() != "" && q.Name() != "_" {
-			index[q.Name()] = i
-			paramNames = append(paramNames, q.Name())
+		if name := q.name(); name != "" && name != "_" {
+			index[name] = i
+			paramNames = append(paramNames, name)
 		}
 	}
 	ok := true
@@ -319,6 +328,16 @@ func applyInject(ds *funcDirectives, params []Param, what string, diags *diag.Li
 			continue
 		}
 		params[i].Inject = ds.inject[name]
+	}
+	if !ok {
+		return false
+	}
+	for _, q := range params {
+		if _, isAll := CollectedType(q.Need); isAll && q.Inject != "" {
+			diags.Errorf(ds.injectPos[q.name()], "//newman:inject %s=%s: parameter %s has type %s, which receives every module of the type, named or not",
+				q.name(), q.Inject, q.name(), TypeString(q.Var.Type()))
+			ok = false
+		}
 	}
 	return ok
 }

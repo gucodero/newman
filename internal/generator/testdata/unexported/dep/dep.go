@@ -38,3 +38,14 @@ type Router struct{}
 
 // The collection's type is unexported.
 func NewRouterSingleton(all newman.All[getter]) *Router { return &Router{} }
+
+type Index struct{}
+
+// The parameter has no name.
+func NewIndexSingleton(newman.All[getter]) *Index { return &Index{} }
+
+// A type without a name with an unexported field or method is another type
+// when the generated file writes it.
+func NewAnonFactory() struct{ f int } { return struct{ f int }{} }
+
+func NewDoerFactory() interface{ do() } { return nil }

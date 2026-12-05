@@ -1,0 +1,1 @@
+main.go:12:1: newman: //newman:inject all=n: parameter all has type newman.All[main.Route], which receives every module of the type, named or not

@@ -1,0 +1,3 @@
+main.go:59:35: newman: warning: newman.All[main.Plugin] is empty: no module provides main.Plugin
+main.go:100:6: newman: warning: singleton main.NewSitemapSingleton depends on factory main.NewAdminRouteFactory through newman.All[main.Route]; it will keep a single main.Route named "admin" for its whole life
+	to collect new ones when needed, declare the parameter as newman.Provider[newman.All[main.Route]]

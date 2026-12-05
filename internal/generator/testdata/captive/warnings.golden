@@ -1,0 +1,2 @@
+main.go:9:6: newman: warning: singleton main.NewCacheSingleton depends on factory main.NewRequestFactory; it will keep a single *main.Request for its whole life
+	to get a new one when needed, declare the parameter as newman.Provider[*main.Request]

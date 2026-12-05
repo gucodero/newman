@@ -1,0 +1,31 @@
+main.go:18:20: newman: parameter r of main.NewASingleton cannot receive *main.Report (main.NewReportFactory, factory): its constructor takes arguments (main.ID)
+	declare it as newman.Provider1[main.ID, *main.Report] and call it with them
+main.go:22:20: newman: parameter r of main.NewBSingleton has type newman.Provider[*main.Report], but *main.Report (main.NewReportFactory, factory) takes arguments (main.ID)
+	declare it as newman.Provider1[main.ID, *main.Report]
+main.go:26:20: newman: parameter r of main.NewCSingleton has type newman.Provider1[string, *main.Report], but *main.Report (main.NewReportFactory, factory) takes arguments (main.ID)
+	declare it as newman.Provider1[main.ID, *main.Report]
+main.go:30:20: newman: parameter c of main.NewDSingleton has type newman.Provider1[main.ID, *main.Clock], but *main.Clock (main.NewClockFactory, factory) takes no arguments
+	declare it as newman.Provider[*main.Clock], or mark parameters of its constructor with //newman:arg
+main.go:34:20: newman: newman.All[*main.Report] cannot hold *main.Report (main.NewReportFactory, factory): its constructor takes arguments (main.ID)
+	remove //newman:arg, or give the module another type
+main.go:43:6: newman: circular dependency detected
+	   main.Route (main.NewRouteSingleton, singleton)
+	-> newman.All[main.Route] (every module of main.Route)
+	-> main.Route (main.NewRouteSingleton, singleton)
+main.go:56:20: newman: no provider for main.Store, required by parameter s of main.NewFSingleton
+	hint: main.NewSQLStoreSingleton provides *main.SQLStore, which implements main.Store; add //newman:bind Store above it
+	declare a constructor New<Name>Factory or New<Name>Singleton that returns main.Store
+main.go:71:20: newman: no provider for any, required by parameter x of main.NewGSingleton
+	hint: main.NewASingleton provides *main.A, which implements any; add //newman:bind any above it
+	hint: main.NewBSingleton provides *main.B, which implements any; add //newman:bind any above it
+	hint: main.NewCSingleton provides *main.C, which implements any; add //newman:bind any above it
+	hint: main.NewClockFactory provides *main.Clock, which implements any; add //newman:bind any above it
+	hint: main.NewDSingleton provides *main.D, which implements any; add //newman:bind any above it
+	hint: main.NewESingleton provides *main.E, which implements any; add //newman:bind any above it
+	hint: main.NewFSingleton provides *main.F, which implements any; add //newman:bind any above it
+	hint: main.NewGSingleton provides *main.G, which implements any; add //newman:bind any above it
+	hint: main.NewPluginFactory provides main.Plugin, which implements any; add //newman:bind any above it
+	hint: main.NewReportFactory provides *main.Report, which implements any; add //newman:bind any above it
+	hint: main.NewRouteSingleton provides main.Route, which implements any; add //newman:bind any above it
+	hint: main.NewSQLStoreSingleton provides *main.SQLStore, which implements any; add //newman:bind any above it
+	declare a constructor New<Name>Factory or New<Name>Singleton that returns any

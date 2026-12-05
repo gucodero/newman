@@ -1,0 +1,9 @@
+main.go:19:20: newman: no default provider for *main.Queue, required by parameter #0 of main.NewJobFactory
+	*main.Queue has named providers fast: name the parameter and choose one with //newman:inject <parameter>=<name>
+	or declare a constructor that returns *main.Queue without //newman:named
+main.go:24:21: newman: no default provider for *main.Queue, required by parameter q (newman.Provider[*main.Queue]) of main.NewSinkFactory
+	*main.Queue has named providers fast: choose one with //newman:inject q=<name>
+	or declare a constructor that returns *main.Queue without //newman:named
+main.go:29:23: newman: no provider for *main.Cache named "hot", required by parameter c (newman.Provider[*main.Cache]) of main.NewWorkerFactory
+	*main.Cache also has a default provider; remove c from //newman:inject to use it
+	declare a constructor that returns *main.Cache with //newman:named hot above it

@@ -5,15 +5,16 @@ import (
 	"github.com/gucodero/newman/internal/analysis"
 )
 
-// dependents returns the singletons that keep a value of module m, directly
-// or through factories, dependents first. A newman.Provider parameter does
-// not count: it resolves the module, replaced or not, each time it is called.
+// dependents returns the singletons that may keep a value of module m,
+// directly or through factories, dependents first. A newman.Provider
+// parameter counts like any other, as it does for newmanClose: a constructor
+// can call the provider and keep what it returns.
 func (gen *generator) dependents(m *module) []*module {
 	if gen.users == nil {
 		gen.users = make(map[*analysis.Provider][]*analysis.Provider)
 		for _, u := range gen.order {
-			for i, d := range gen.g.Deps[u.p] {
-				if !u.p.Params[i].Deferred {
+			for _, d := range gen.g.Deps[u.p] {
+				if d != nil { // nil for a //newman:arg parameter
 					gen.users[d] = append(gen.users[d], u.p)
 				}
 			}
@@ -116,7 +117,7 @@ func (gen *generator) writeReplaceBoundSingleton(m *module) {
 	gen.printf("func (r newmanReplacer) %s(v %s) {\n", m.replacer, t)
 	gen.printf("m := r.modules()\n")
 	gen.dropDependents(deps)
-	gen.printf("m.replacements.%s = func() (%s, error) { return v, nil }\n", m.method, t)
+	gen.printf("m.replacements.%s = func() (%s, error) { return v, nil }\n", m.method, gen.inBody(t, "m", "r", "v"))
 	gen.printf("r.t.Cleanup(func() {\n")
 	gen.dropDependents(deps)
 	gen.printf("m.replacements.%s = nil\n})\n}\n\n", m.method)

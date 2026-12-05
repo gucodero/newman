@@ -10,7 +10,6 @@ import (
 
 	"github.com/dominikbraun/graph"
 
-	"github.com/gucodero/newman"
 	"github.com/gucodero/newman/internal/analysis"
 )
 
@@ -34,7 +33,7 @@ func (b *builder) dedupe() {
 				reported[j] = true
 			}
 		}
-		b.providers = append(b.providers, p)
+		b.add(p)
 		if len(dups) == 0 {
 			continue
 		}
@@ -98,6 +97,9 @@ func (b *builder) link(from int, consumer string, params []analysis.Param) []*an
 			b.addEdge(from, to, graph.EdgeAttribute("style", "dashed"), graph.EdgeAttribute("label", "Provider"))
 		} else {
 			b.addEdge(from, to)
+			// A direct dependency wins over a provider of the same module
+			// in an earlier parameter, which drew the edge as its own.
+			_ = b.dag.UpdateEdge(from, to, func(e *graph.EdgeProperties) { e.Attributes = map[string]string{} })
 		}
 	}
 	return deps
@@ -120,8 +122,6 @@ func (b *builder) addEdge(from, to int, attrs ...func(*graph.EdgeProperties)) {
 // parameter that needs it: an empty collection is reported there, as a
 // warning.
 func (b *builder) collection(all, elem types.Type, pos token.Position) int {
-	id := len(b.providers)
-	p := &analysis.Provider{Scope: newman.ScopeFactory, Type: all, Elem: elem, Pos: pos}
 	var elems []*analysis.Provider
 	for _, q := range b.providers {
 		if q.Kind() != analysis.KindCollection && types.Identical(q.Type, elem) {
@@ -135,12 +135,9 @@ func (b *builder) collection(all, elem types.Type, pos token.Position) int {
 		}
 		return elems[i].Named < elems[j].Named
 	})
-	for _, q := range elems {
-		p.Params = append(p.Params, analysis.Param{Need: q.Type, Inject: q.Named})
-	}
-	b.providers = append(b.providers, p)
+	p := analysis.NewCollection(all, elem, elems, pos)
+	id := b.add(p)
 	b.deps[p] = elems
-	_ = b.dag.AddVertex(id, vertexAttrs(p)...)
 	if len(elems) == 0 {
 		d := b.diags.Warnf(p.Pos, "%s is empty: no module provides %s", p.TypeString(), analysis.TypeString(elem))
 		for _, q := range b.providers {
@@ -151,7 +148,7 @@ func (b *builder) collection(all, elem types.Type, pos token.Position) int {
 	}
 	for _, q := range elems {
 		if q.TakesArgs() {
-			d := b.diags.Errorf(p.Pos, "%s cannot hold %s: its constructor takes arguments (%s)", p.TypeString(), q.Describe(), typeList(q.ArgTypes()))
+			d := b.diags.Errorf(p.Pos, "%s cannot hold %s: its constructor takes arguments (%s)", p.TypeString(), q.Describe(), analysis.TypeList(q.ArgTypes()))
 			d.Details = append(d.Details, "remove //newman:arg, or give the module another type")
 			continue
 		}
@@ -173,10 +170,10 @@ func (b *builder) checkArgs(q analysis.Param, dep *analysis.Provider, consumer s
 	want := providerType(dep)
 	switch {
 	case len(args) > 0 && !q.Deferred:
-		d := b.diags.Errorf(pos, "parameter %s of %s cannot receive %s: its constructor takes arguments (%s)", name, consumer, dep.Describe(), typeList(args))
+		d := b.diags.Errorf(pos, "parameter %s of %s cannot receive %s: its constructor takes arguments (%s)", name, consumer, dep.Describe(), analysis.TypeList(args))
 		d.Details = append(d.Details, fmt.Sprintf("declare it as %s and call it with them", want))
 	case len(args) > 0:
-		d := b.diags.Errorf(pos, "parameter %s of %s has type %s, but %s takes arguments (%s)", name, consumer, analysis.TypeString(q.Var.Type()), dep.Describe(), typeList(args))
+		d := b.diags.Errorf(pos, "parameter %s of %s has type %s, but %s takes arguments (%s)", name, consumer, analysis.TypeString(q.Var.Type()), dep.Describe(), analysis.TypeList(args))
 		d.Details = append(d.Details, fmt.Sprintf("declare it as %s", want))
 	default:
 		d := b.diags.Errorf(pos, "parameter %s of %s has type %s, but %s takes no arguments", name, consumer, analysis.TypeString(q.Var.Type()), dep.Describe())
@@ -192,11 +189,8 @@ func providerType(p *analysis.Provider) string {
 	if len(args) == 0 {
 		return "newman.Provider[" + p.TypeString() + "]"
 	}
-	return fmt.Sprintf("newman.Provider%d[%s, %s]", len(args), typeList(args), p.TypeString())
+	return fmt.Sprintf("newman.Provider%d[%s, %s]", len(args), analysis.TypeList(args), p.TypeString())
 }
-
-// typeList formats types separated by commas, as in diagnostics.
-func typeList(ts []types.Type) string { return analysis.TypeList(ts, ", ") }
 
 func sameTypes(a, b []types.Type) bool {
 	return slices.EqualFunc(a, b, types.Identical)

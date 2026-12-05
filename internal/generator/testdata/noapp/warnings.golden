@@ -1,0 +1,1 @@
+app.go:12:6: newman: warning: //newman:eager on app.NewPoolSingleton has no effect: runApp builds eager singletons, and there is no NewmanApplication

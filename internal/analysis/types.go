@@ -9,10 +9,11 @@ import (
 // arguments they take.
 var providerArity = map[string]int{"Provider": 0, "Provider1": 1, "Provider2": 2, "Provider3": 3}
 
-// ProvidedType reports whether t is a provider of the runtime package
+// providedType reports whether t is a provider of the runtime package
 // (newman.Provider[T], or newman.Provider1[A, T] and the like for a module
-// with arguments) and returns T and the types of the arguments.
-func ProvidedType(t types.Type) (types.Type, []types.Type, bool) {
+// with arguments) and returns T and the types of the arguments. Other stages
+// read them from Param.
+func providedType(t types.Type) (types.Type, []types.Type, bool) {
 	name, targs := runtimeGeneric(t)
 	arity, ok := providerArity[name]
 	if !ok || targs.Len() != arity+1 {
@@ -62,16 +63,16 @@ func tupleString(t *types.Tuple) string {
 	case 1:
 		return TypeString(ts[0])
 	}
-	return "(" + TypeList(ts, ", ") + ")"
+	return "(" + TypeList(ts) + ")"
 }
 
-// TypeList formats types with TypeString, separated by sep.
-func TypeList(ts []types.Type, sep string) string {
+// TypeList formats types with TypeString, separated by commas.
+func TypeList(ts []types.Type) string {
 	parts := make([]string, len(ts))
 	for i, t := range ts {
 		parts[i] = TypeString(t)
 	}
-	return strings.Join(parts, sep)
+	return strings.Join(parts, ", ")
 }
 
 // TypeString formats t qualifying named types with their package name, which

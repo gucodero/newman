@@ -1,0 +1,2 @@
+main.go:44:6: newman: warning: singleton main.NewSvcSingleton depends on factory main.NewCFactory; it will keep a single *main.C for its whole life
+	to get a new one when needed, declare the parameter as newman.Provider[*main.C]

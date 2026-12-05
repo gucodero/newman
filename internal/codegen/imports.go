@@ -40,7 +40,7 @@ func newImportSet(out *types.Package) *importSet {
 	for _, n := range analysis.GeneratedIdents {
 		s.taken[n] = true
 	}
-	for _, n := range []string{"m", "app", "err", "out", "r", "s", "t", "v"} {
+	for _, n := range fixedLocals {
 		s.taken[n] = true
 	}
 	return s
@@ -52,6 +52,19 @@ func (s *importSet) qualifier(p *types.Package) string {
 		return ""
 	}
 	return s.name(p.Path(), p.Name())
+}
+
+// inComment is a types.Qualifier for text that is only written in comments:
+// it uses the name of a package that is already imported and never adds an
+// import, which nothing but the comment would use.
+func (s *importSet) inComment(p *types.Package) string {
+	if p == nil || p.Path() == s.out.Path() {
+		return ""
+	}
+	if n, ok := s.byPath[p.Path()]; ok {
+		return n
+	}
+	return p.Name()
 }
 
 // name returns the import name for path, registering it on first use.
@@ -71,16 +84,6 @@ func (s *importSet) name(path, pkgName string) string {
 	s.byPath[path] = n
 	s.pkgs[path] = pkgName
 	return n
-}
-
-// isLocalParam matches the p0, p1, ... locals and the a0, a1, ... parameters
-// used in generated functions.
-func isLocalParam(n string) bool {
-	if len(n) < 2 || (n[0] != 'p' && n[0] != 'a') {
-		return false
-	}
-	_, err := strconv.Atoi(n[1:])
-	return err == nil
 }
 
 func (s *importSet) write(w *bytes.Buffer) {
