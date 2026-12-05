@@ -168,9 +168,8 @@ func scanStruct(pkg *packages.Package, tn *types.TypeName, scope newman.Scope, d
 // initOf returns how the constructor of a struct module of type ptr calls its
 // Init method, and reports an Init with another signature.
 func initOf(pkg *packages.Package, ptr types.Type, name string, diags *diag.List) (InitKind, bool) {
-	obj, _, _ := types.LookupFieldOrMethod(ptr, true, pkg.Types, "Init")
-	fn, ok := obj.(*types.Func)
-	if !ok {
+	fn := ownMethod(ptr, pkg.Types, "Init") // not one of an embedded module
+	if fn == nil {
 		return InitNone, true
 	}
 	sig := fn.Type().(*types.Signature)

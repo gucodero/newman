@@ -18,6 +18,7 @@ const (
 	NoPackages       Code = "NM002"
 	NoApplication    Code = "NM003"
 	OutputDirectory  Code = "NM004"
+	OutputPackage    Code = "NM005"
 	BadResult        Code = "NM101"
 	ReturnsProvider  Code = "NM102"
 	ReturnsAll       Code = "NM103"
@@ -159,6 +160,14 @@ El archivo de ` + "`-out`" + ` tiene que ir en el directorio de uno de los paque
 newman analiza, porque pasa a formar parte de ese paquete.
 
 Revisa la ruta, o incluye ese paquete en los patrones.`},
+
+	{OutputPackage, Error, "-out está en otro paquete que NewmanApplication", `
+El archivo generado declara ` + "`runApp`" + `, que llama a ` + "`NewmanApplication`" + ` y que el
+programa usa desde ese mismo paquete. Con ` + "`-out`" + ` en otro paquete, ` + "`runApp`" + `
+quedaría fuera de su alcance y el programa no compilaría.
+
+Quita ` + "`-out`" + ` para generar junto a ` + "`NewmanApplication`" + `, o pon la ruta en el
+directorio de su paquete.`},
 
 	{BadResult, Error, "El constructor no devuelve T ni (T, error)", `
 Un constructor (` + "`New<Name>Factory`" + `, ` + "`New<Name>Singleton`" + ` o

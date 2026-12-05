@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=../../../../newman.schema.json
+version: 1
+rules:
+  - structs: "*Service"
+    lifetime: singleton
+  - structs: "Client"
+    lifetime: singleton
+  - structs: "Close"
+    lifetime: singleton

@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"go/types"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -56,8 +57,8 @@ func TestParsePos(t *testing.T) {
 		"go.mod":         {Filename: "go.mod"},
 	}
 	for in, want := range tests {
-		if got := parsePos(in); got != want {
-			t.Errorf("parsePos(%q) = %+v, want %+v", in, got, want)
+		if got := ParsePos(in); got != want {
+			t.Errorf("ParsePos(%q) = %+v, want %+v", in, got, want)
 		}
 	}
 }
@@ -518,4 +519,11 @@ func typeStrings(ts []types.Type) string {
 		}
 	}
 	return "[" + strings.Join(parts, " ") + "]"
+}
+
+func TestGoflagsTags(t *testing.T) {
+	got := goflagsTags("-mod=mod -tags=a,b --tags=c -trimpath")
+	if want := []string{"a", "b", "c"}; !slices.Equal(got, want) {
+		t.Errorf("goflagsTags = %q, want %q", got, want)
+	}
 }

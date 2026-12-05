@@ -118,13 +118,40 @@ func TestWritesFileAndWarnings(t *testing.T) {
 }
 
 func TestBadFlag(t *testing.T) {
-	for _, args := range [][]string{{"-nope"}, {"-check", "-dry-run"}, {"-json", "-dry-run"}, {"-inspect", "-dry-run"}, {"-explain", "NM999"}} {
+	for _, args := range [][]string{{"-nope"}, {"-check", "-dry-run"}, {"-check", "-dot", "g.dot"}, {"-json", "-dry-run"}, {"-inspect", "-dry-run"}, {"-explain", "NM999"}} {
 		var stdout, stderr bytes.Buffer
 		if code := run(args, &stdout, &stderr); code != 2 {
 			t.Errorf("%v: exit code %d, want 2", args, code)
 		}
 	}
 }
+
+// copyFixture copies files of a fixture of the generator into a temporary
+// directory inside the module, and returns it.
+func copyFixture(t *testing.T, fixture string, files ...string) string {
+	t.Helper()
+	dir, err := os.MkdirTemp(testdata, "tmp-"+fixture+"-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	for _, f := range files {
+		data, err := os.ReadFile(filepath.Join(testdata, fixture, f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Import paths of the fixture, in newman.yaml, name the copy.
+		data = bytes.ReplaceAll(data, []byte("/testdata/"+fixture), []byte("/testdata/"+filepath.Base(dir)))
+		if err := os.WriteFile(filepath.Join(dir, f), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// testdata holds the fixtures of the generator; it is absolute because tests
+// change the working directory.
+var testdata, _ = filepath.Abs(filepath.Join("..", "..", "internal", "generator", "testdata"))
 
 // TestDOTWriteError checks that failing to write the -dot file aborts with
 // status 1 before the generated file is written.
@@ -281,7 +308,8 @@ func TestStructFiles(t *testing.T) {
 		t.Fatalf("exit code %d:\n%s", code, stderr.String())
 	}
 
-	chdir(t, filepath.Join("..", "..", "internal", "generator", "testdata", "configrules"))
+	// A copy of the fixture, which the generator tests read in parallel.
+	chdir(t, copyFixture(t, "configrules", "main.go", "newman.yaml"))
 	const name = "newman_structs_gen.go"
 	write := func(src string) {
 		t.Helper()
@@ -296,20 +324,18 @@ func TestStructFiles(t *testing.T) {
 		t.Fatalf("exit code %d, want 1", code)
 	}
 	var got jsonOutcome
-	if err := json.Unmarshal(stdout.Bytes(), &got); err != nil {
-		t.Fatal(err)
+	if err := json.Unmarshal(stdout.Bytes(), &got); err != nil || got.Output == nil {
+		t.Fatalf("%v:\n%s", err, stdout.String())
 	}
 	if f := got.Output.Files; len(f) != 1 || filepath.Base(f[0].File) != name || f[0].Status != fileStale {
 		t.Fatalf("files = %+v", f)
 	}
 
-	// newman_gen.go of the fixture is not committed: -dry-run keeps the
-	// fixture as it is, so check what Write does with the generator.
+	// Write removes the stale file.
 	stderr.Reset()
-	if code := run([]string{"-out", "newman_gen.go.tmp", "./..."}, &stdout, &stderr); code != 0 {
+	if code := run([]string{"./..."}, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit code %d:\n%s", code, stderr.String())
 	}
-	t.Cleanup(func() { _ = os.Remove("newman_gen.go.tmp") })
 	if !strings.Contains(stderr.String(), "removed "+name) {
 		t.Errorf("stderr:\n%s", stderr.String())
 	}
@@ -318,7 +344,7 @@ func TestStructFiles(t *testing.T) {
 	}
 
 	write("package main\n") // written by hand
-	if code := run([]string{"-check", "-out", "newman_gen.go.tmp", "./..."}, &stdout, &stderr); code != 0 {
+	if code := run([]string{"-check", "./..."}, &stdout, &stderr); code != 0 {
 		t.Errorf("exit code %d for a file that newman did not generate", code)
 	}
 }

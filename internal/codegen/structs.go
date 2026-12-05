@@ -49,19 +49,32 @@ func structFile(pkg *packages.Package, mods []*analysis.Provider) ([]byte, error
 	var body bytes.Buffer
 	for _, p := range mods {
 		sig := p.Func.Type().(*types.Signature)
+		name, ctor := p.Struct.Name(), p.Func.Name()
 		var params, fields []string
-		taken := make(map[string]bool)
+		taken := map[string]bool{name: true} // the body refers to the type
 		for v := range sig.Params().Variables() {
-			params = append(params, v.Name()+" "+typ(v.Type()))
-			fields = append(fields, v.Name()+": "+v.Name())
 			taken[v.Name()] = true
+		}
+		for v := range sig.Params().Variables() {
+			// A parameter named like the struct, as an embedded field of a
+			// type with the same name, would hide the type in the body.
+			param := v.Name()
+			if param == name {
+				base := lowerCamel(param)
+				param = base
+				for i := 2; taken[param]; i++ {
+					param = fmt.Sprintf("%s%d", base, i)
+				}
+				taken[param] = true
+			}
+			params = append(params, param+" "+typ(v.Type()))
+			fields = append(fields, v.Name()+": "+param)
 		}
 		// The value under construction, in a local that no parameter hides.
 		local := "v"
 		for i := 2; taken[local]; i++ {
 			local = fmt.Sprintf("v%d", i)
 		}
-		name, ctor := p.Struct.Name(), p.Func.Name()
 		result := "*" + name
 		if p.Init == analysis.InitReturned {
 			result = "(*" + name + ", error)"

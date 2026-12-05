@@ -274,7 +274,8 @@ func NewUsersService(store *UsersStore, db *sql.DB) (*UsersService, error) {
   `newman.Provider[T]` y `newman.All[T]` funcionan como los parámetros.
 - Si `*T` tiene `Init()` o `Init() error`, el constructor lo llama una vez
   asignados los campos; con error, el constructor devuelve `(*T, error)`. Otro
-  `Init` es un error (NM113).
+  `Init` es un error (NM113). Solo cuenta un `Init` declarado en `T`: el que
+  viene de un campo embebido es del módulo embebido, que ya lo llamó.
 - El constructor se llama `New<Tipo>`, o `new<Tipo>` para un tipo no exportado,
   que entonces solo se usa desde el paquete de `newman_gen.go`. Si el paquete
   ya declara una función con ese nombre, es un error (NM111): borra el
@@ -621,7 +622,7 @@ main.go:22:23: newman: no provider for *main.Cache named "hot", required by para
 	*main.Cache also has a default provider; remove c from //newman:inject to use it
 	declare a constructor that returns *main.Cache with //newman:named hot above it
 main.go:10:1: newman: unknown directive //newman:nmed; did you mean //newman:named? (NM201)
-main.go:19:1: newman: //newman:named must be in the doc comment of a function, right above it (no blank line in between) (NM203)
+main.go:19:1: newman: //newman:named must be in the doc comment of a function or a struct type, right above it (no blank line in between) (NM203)
 main.go:26:1: newman: //newman:inject refers to parameter x; constructor main.NewEFactory has parameters a (NM204)
 ```
 
@@ -753,6 +754,10 @@ func NewmanApplication(srv *http.Server) error {
 - **Las factories no se cierran**: cada valor es de quien lo recibe.
 - Si un tipo tiene un `Close` con otra firma (`Close(ctx)`, `Close() int`),
   newman no lo llama.
+- **Solo el `Close` propio del tipo**: uno que viene de un campo embebido
+  (`type Store struct{ *sql.DB }`) cierra el valor embebido, que suele ser otro
+  módulo que newman ya cierra. Si el tipo debe cerrarlo, declara su propio
+  `Close` que llame al del campo.
 
 Si solo usas el container, llama tú a `newmanClose()` (generado) al terminar.
 No debe correr mientras se resuelven módulos.
@@ -842,10 +847,10 @@ confusión entre `T` y `*T`):
 ```
 main.go:17:24: newman: no provider for main.Store, required by parameter s of main.NewServiceFactory (NM401)
 	hint: main.NewSQLStoreSingleton provides *main.SQLStore, which implements main.Store; add //newman:bind Store above it
-	declare a constructor New<Name>Factory or New<Name>Singleton that returns main.Store
+	declare a constructor New<Name>Singleton, New<Name>Factory or New<Name>Scoped that returns main.Store, or make it a module with a rule of newman.yaml
 main.go:17:33: newman: no provider for *main.Config, required by parameter c of main.NewServiceFactory (NM401)
 	hint: main.NewConfigSingleton provides main.Config; did you mean that type?
-	declare a constructor New<Name>Factory or New<Name>Singleton that returns *main.Config
+	declare a constructor New<Name>Singleton, New<Name>Factory or New<Name>Scoped that returns *main.Config, or make it a module with a rule of newman.yaml
 ```
 
 **Proveedores duplicados**:
@@ -926,10 +931,10 @@ Los errores de `Close` al terminar `runApp` llegan igual, como
 newman [flags] [packages]
 
   -out file   archivo de salida (por defecto: newman_gen.go junto a NewmanApplication)
-  -tags list  build tags adicionales, separados por comas
+  -tags list  build tags adicionales, separados por comas (se suman a los de GOFLAGS)
   -dot file   escribe además el grafo en formato Graphviz DOT
   -dry-run    imprime el código generado en stdout en lugar de escribirlo
-  -check      no escribe nada; termina con código 1 si newman_gen.go o un
+  -check      no escribe nada (no admite -dot); termina con código 1 si newman_gen.go o un
               newman_structs_gen.go falta, no coincide con lo que newman
               generaría o ya no debería existir (para CI)
   -json       escribe el resultado en JSON en stdout, en lugar de texto en stderr
@@ -947,6 +952,12 @@ newman: newman_gen.go is out of date; run go generate
 ```
 
 - `packages` son patrones de `go list` (`./...`, `./cmd/api`, ...); por defecto `.`.
+- Antes de escribir, newman hace type-check de tus paquetes con los archivos
+  generados en su lugar, como los verá el build: un mal uso de lo generado en
+  tu código (por ejemplo, `runApp` con otra función, o el constructor de un
+  struct que no existe) sale como NM001, y un error dentro del código generado,
+  como NM901. Un archivo que ya tiene lo que newman generaría no se reescribe
+  (su fecha no cambia), y los demás se reemplazan enteros.
 - Con `-json` la salida es un objeto con el mismo código de salida que el
   texto. Las rutas son absolutas, y cada diagnóstico trae su código y el
   enlace a su documentación. `output` describe el archivo generado, y su
@@ -971,7 +982,7 @@ newman: newman_gen.go is out of date; run go generate
         "message": "no provider for *main.Config, required by parameter c of main.NewServiceFactory",
         "details": [
           "hint: main.NewConfigSingleton provides main.Config; did you mean that type?",
-          "declare a constructor New<Name>Factory or New<Name>Singleton that returns *main.Config"
+          "declare a constructor New<Name>Singleton, New<Name>Factory or New<Name>Scoped that returns *main.Config, or make it a module with a rule of newman.yaml"
         ],
         "doc": "https://github.com/gucodero/newman/blob/main/doc/diagnostics.md#nm401"
       }
@@ -979,7 +990,8 @@ newman: newman_gen.go is out of date; run go generate
   }
   ```
 
-- Sin `NewmanApplication` debes indicar `-out` dentro de uno de los paquetes
+- Con `NewmanApplication`, `-out` tiene que estar en su paquete, porque ahí va
+  `runApp` (NM005). Sin `NewmanApplication` debes indicar `-out` dentro de uno de los paquetes
   analizados; entonces se genera todo menos `runApp`: el container,
   `newmanReplace` y, cuando corresponde, `newmanClose` (si algún singleton
   tiene `Close`) y `newmanBeginScope` (si hay scopes; `NewmanScope` va

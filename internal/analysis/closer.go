@@ -31,6 +31,18 @@ func (c Closer) TakesResult() bool { return c == CloseResultError || c == CloseR
 // ReturnsError reports whether Close returns an error.
 func (c Closer) ReturnsError() bool { return c == CloseError || c == CloseResultError }
 
+// ownMethod returns the method name of t, declared by t itself (or by the
+// type it points to, or listed by the interface t), or nil: methods promoted
+// from embedded fields are left out.
+func ownMethod(t types.Type, pkg *types.Package, name string) *types.Func {
+	obj, index, _ := types.LookupFieldOrMethod(t, true, pkg, name)
+	fn, ok := obj.(*types.Func)
+	if !ok || len(index) > 1 {
+		return nil
+	}
+	return fn
+}
+
 // SetScoped makes p scoped, for depgraph.Build when it infers the lifetime of
 // an auto module: a scoped module may also be closed with the error of its
 // scope.
@@ -44,11 +56,12 @@ func (p *Provider) SetScoped() {
 // closerOf returns how a value of type t is closed: by an exported method
 // Close callable on a local variable of type t (so pointer methods of a
 // non-pointer t count), with no parameters or, if result is true, a single
-// error parameter, that returns nothing or only an error.
+// error parameter, that returns nothing or only an error. A Close promoted
+// from an embedded field does not count: it closes the embedded value, which
+// may be a module that newman closes too.
 func closerOf(t types.Type, result bool) Closer {
-	obj, _, _ := types.LookupFieldOrMethod(t, true, nil, "Close")
-	fn, ok := obj.(*types.Func)
-	if !ok {
+	fn := ownMethod(t, nil, "Close")
+	if fn == nil {
 		return CloseNone
 	}
 	sig := fn.Type().(*types.Signature)

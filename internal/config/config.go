@@ -202,6 +202,12 @@ func (p *parser) file(data []byte) *File {
 		p.errorf(nil, "%s is empty; it needs version: %d", FileName, Version)
 		return nil
 	}
+	var extra yaml.Node
+	if err := dec.Decode(&extra); err == nil {
+		p.errorf(&extra, "%s holds one YAML document; remove the --- and what follows", FileName)
+	} else if !errors.Is(err, io.EOF) {
+		p.syntax(err)
+	}
 	root := doc.Content[0]
 	fields := p.mapping(root, FileName, "version", "rules")
 	if fields == nil {
@@ -210,8 +216,8 @@ func (p *parser) file(data []byte) *File {
 	switch v := fields["version"]; {
 	case v == nil:
 		p.errorf(root, "%s needs version: %d", FileName, Version)
-	case v.Kind != yaml.ScalarNode || v.Value != fmt.Sprint(Version):
-		p.errorf(v, "unsupported version %s; this newman reads version %d", v.Value, Version)
+	case v.Kind != yaml.ScalarNode || v.Tag != "!!int" || v.Value != fmt.Sprint(Version):
+		p.errorf(v, "unsupported version %s; this newman reads version: %d, a number", v.Value, Version)
 	}
 	if rules := fields["rules"]; rules != nil {
 		if rules.Kind != yaml.SequenceNode {

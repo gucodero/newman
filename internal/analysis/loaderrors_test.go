@@ -112,8 +112,8 @@ func TestParsePosStopsAtNonNumeric(t *testing.T) {
 		"7":          {Filename: "7"},
 	}
 	for in, want := range tests {
-		if got := parsePos(in); got != want {
-			t.Errorf("parsePos(%q) = %+v, want %+v", in, got, want)
+		if got := ParsePos(in); got != want {
+			t.Errorf("ParsePos(%q) = %+v, want %+v", in, got, want)
 		}
 	}
 }

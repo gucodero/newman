@@ -72,6 +72,13 @@ func (g *Graph) WriteDOT(w io.Writer) error {
 		if err != nil {
 			return err
 		}
+		if id >= 0 && id < len(g.vertices) {
+			// Drawn now, after Build inferred the lifetime of auto modules.
+			props = graph.VertexProperties{Attributes: make(map[string]string)}
+			for _, attr := range vertexAttrs(g.vertices[id]) {
+				attr(&props)
+			}
+		}
 		fmt.Fprintf(&out, "\t\"%d\"%s;\n", id, dotAttrs(props.Attributes))
 	}
 	out.WriteString("\n")

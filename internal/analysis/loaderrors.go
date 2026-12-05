@@ -35,7 +35,7 @@ func collectLoadErrors(pkgs []*packages.Package, rules []*config.Rule, diags *di
 					reportCompilerOutput(e.Msg, rules, diags)
 				}
 			default:
-				diags.Report(diag.CompileError, parsePos(e.Pos), "%s", e.Msg)
+				diags.Report(diag.CompileError, ParsePos(e.Pos), "%s", e.Msg)
 			}
 		}
 	})
@@ -55,7 +55,7 @@ func reportCompilerOutput(msg string, rules []*config.Rule, diags *diag.List) {
 		if refersToGenerated(text, rules) {
 			continue
 		}
-		diags.Report(diag.CompileError, parsePos(pos), "%s", text)
+		diags.Report(diag.CompileError, ParsePos(pos), "%s", text)
 	}
 }
 
@@ -92,8 +92,8 @@ func refersToGenerated(msg string, rules []*config.Rule) bool {
 	return false
 }
 
-// parsePos parses positions of the form file:line:col or file:line.
-func parsePos(s string) token.Position {
+// ParsePos parses positions of the form file:line:col or file:line.
+func ParsePos(s string) token.Position {
 	var pos token.Position
 	if s == "" || s == "-" {
 		return pos

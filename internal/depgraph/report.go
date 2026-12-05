@@ -66,7 +66,7 @@ func (b *builder) reportMissing(q analysis.Param, consumer string) {
 				p.Name(), p.TypeString(), want, types.TypeString(t, relativeTo(p.Func.Pkg()))))
 		}
 	}
-	d.Details = append(d.Details, fmt.Sprintf("declare a constructor New<Name>Factory or New<Name>Singleton that returns %s", want))
+	d.Details = append(d.Details, fmt.Sprintf("declare a constructor New<Name>Singleton, New<Name>Factory or New<Name>Scoped that returns %s, or make it a module with a rule of newman.yaml", want))
 }
 
 // reportCycle is called when the edge from -> to was rejected because to

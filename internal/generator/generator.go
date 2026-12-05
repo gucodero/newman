@@ -3,7 +3,9 @@
 package generator
 
 import (
+	"bytes"
 	"errors"
+	"fmt"
 	"go/token"
 	"go/types"
 	"os"
@@ -121,7 +123,56 @@ func Run(cfg Config) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Result{Path: path, Source: src, Graph: g, Warnings: sorted(diags), Files: files, out: out.Types}, nil
+	res := &Result{Path: path, Source: src, Graph: g, Warnings: sorted(diags), Files: files, out: out.Types}
+	vdiags, err := verify(dir, cfg, res)
+	if err != nil {
+		return nil, err
+	}
+	if len(vdiags) > 0 {
+		return nil, sorted(append(diags, vdiags...))
+	}
+	return res, nil
+}
+
+// verify type-checks the scanned packages with the generated files in
+// place, as the build will see them. An error in a generated file is a bug of
+// newman; one in the user's code is a wrong use of what newman generates,
+// such as runApp called with another function.
+func verify(dir string, cfg Config, res *Result) (diag.List, error) {
+	overlay := map[string][]byte{res.Path: res.Source}
+	generated := map[string]bool{res.Path: true}
+	for _, f := range res.Files {
+		if f.Source != nil {
+			overlay[f.Path] = f.Source
+			generated[f.Path] = true
+		}
+	}
+	patterns := cfg.Patterns
+	if len(patterns) == 0 {
+		patterns = []string{"."}
+	}
+	pkgs, err := packages.Load(&packages.Config{
+		Mode:       packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo,
+		Dir:        dir,
+		BuildFlags: []string{analysis.TagsFlag(dir, cfg.Tags)},
+		Overlay:    overlay,
+	}, patterns...)
+	if err != nil {
+		return nil, fmt.Errorf("newman: checking the generated code: %w", err)
+	}
+	var diags diag.List
+	packages.Visit(pkgs, nil, func(pkg *packages.Package) {
+		for _, e := range pkg.Errors {
+			pos := analysis.ParsePos(e.Pos)
+			if generated[pos.Filename] {
+				d := diags.Report(diag.Internal, pos, "the generated code does not compile: %s", e.Msg)
+				d.Details = []string{"this is a bug in newman; please report it with the code that produces it"}
+			} else if e.Kind != packages.ListError || !strings.HasPrefix(e.Msg, "# ") {
+				diags.Report(diag.CompileError, pos, "%s", e.Msg)
+			}
+		}
+	})
+	return diags, nil
 }
 
 // structFiles returns the constructors of the struct modules of each package,
@@ -167,11 +218,11 @@ func packageDir(pkg *packages.Package) string {
 }
 
 // Write stores the generated source at r.Path and the other files, and
-// removes the files that newman no longer generates.
+// removes the files that newman no longer generates. The constructors of
+// struct modules go first, as newman_gen.go calls them. A file that already
+// holds its source is left untouched, so that tools watching the files see no
+// change; the others are replaced whole, never left half written.
 func (r *Result) Write() error {
-	if err := os.WriteFile(r.Path, r.Source, 0o644); err != nil {
-		return err
-	}
 	for _, f := range r.Files {
 		var err error
 		if f.Source == nil {
@@ -180,13 +231,39 @@ func (r *Result) Write() error {
 				err = nil
 			}
 		} else {
-			err = os.WriteFile(f.Path, f.Source, 0o644)
+			err = writeFile(f.Path, f.Source)
 		}
 		if err != nil {
 			return err
 		}
 	}
-	return nil
+	return writeFile(r.Path, r.Source)
+}
+
+// writeFile writes src at path unless the file holds it already, through a
+// temporary file in the same directory that replaces it.
+func writeFile(path string, src []byte) error {
+	if current, err := os.ReadFile(path); err == nil && bytes.Equal(current, src) {
+		return nil
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
+	if err != nil {
+		return err
+	}
+	_, err = tmp.Write(src)
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Chmod(tmp.Name(), 0o644)
+	}
+	if err == nil {
+		err = os.Rename(tmp.Name(), path)
+	}
+	if err != nil {
+		_ = os.Remove(tmp.Name())
+	}
+	return err
 }
 
 func outputPackage(prog *analysis.Program, dir, output string, diags *diag.List) (*packages.Package, string) {
@@ -204,9 +281,15 @@ func outputPackage(prog *analysis.Program, dir, output string, diags *diag.List)
 	outDir := filepath.Dir(output)
 	for _, pkg := range prog.Packages {
 		for _, f := range pkg.GoFiles {
-			if filepath.Dir(f) == outDir {
-				return pkg, output
+			if filepath.Dir(f) != outDir {
+				continue
 			}
+			if app := prog.Application; app != nil && app.Package != pkg {
+				diags.Report(diag.OutputPackage, app.Pos, "-out %s is in package %s, but runApp must be generated in package %s, which declares %s",
+					output, pkg.PkgPath, app.Package.PkgPath, analysis.ApplicationName)
+				return nil, ""
+			}
+			return pkg, output
 		}
 	}
 	diags.Report(diag.OutputDirectory, token.Position{}, "output directory %s does not contain any of the scanned packages", outDir)
