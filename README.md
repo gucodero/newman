@@ -79,9 +79,14 @@ func main() {
 go get github.com/gucodero/newman
 ```
 
-Requiere Go 1.23 o superior. El paquete de runtime (`github.com/gucodero/newman`)
-sólo depende de la librería estándar; las dependencias del generador
-(`golang.org/x/tools`, `github.com/dominikbraun/graph`) no llegan a tu binario.
+Requiere Go 1.26 o superior, y está probado hasta Go 1.27. El paquete de runtime
+(`github.com/gucodero/newman`) sólo depende de la librería estándar; las
+dependencias del generador (`golang.org/x/tools`, `github.com/dominikbraun/graph`)
+no llegan a tu binario.
+
+El generador lee los paquetes que compila tu comando `go`, y eso depende de
+`golang.org/x/tools`: si una versión nueva de Go da un error interno al generar,
+actualiza newman.
 
 ## Inicio rápido
 
@@ -1049,6 +1054,7 @@ APP_DSN=invalid go run ./examples/multipkg   # newman: config.NewConfigSingleton
 
 go test ./...                  # incluye un test que falla si los newman_gen.go están desactualizados
 go test ./internal/generator -update   # reescribe los newman_gen.go de los ejemplos y los .golden de los fixtures
+GOTOOLCHAIN=go1.27.4 go test ./...     # la misma suite con otra versión de Go; al salir una, sube golang.org/x/tools
 ```
 
 Las pruebas del generador cargan cada fixture con `go/packages`, generan el
