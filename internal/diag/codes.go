@@ -27,6 +27,10 @@ const (
 	DeclaredTwice    Code = "NM107"
 	Reserved         Code = "NM108"
 	HiddenType       Code = "NM109"
+	BadStruct        Code = "NM110"
+	ConstructorTaken Code = "NM111"
+	BadField         Code = "NM112"
+	BadInit          Code = "NM113"
 	UnknownDirective Code = "NM201"
 	Malformed        Code = "NM202"
 	Misplaced        Code = "NM203"
@@ -221,6 +225,45 @@ nombres queda oculto por la variable justo donde el código generado tendría
 que escribirlo, y el archivo no compilaría.
 
 Renombra el tipo.`},
+
+	{BadStruct, Error, "Una regla structs coincide con un tipo que no puede ser módulo", `
+Una regla ` + "`structs`" + ` de ` + "`newman.yaml`" + ` coincide con un tipo que no es un struct
+(una interfaz, un tipo básico), con un alias o con un struct genérico. El
+módulo de un struct ` + "`T`" + ` es ` + "`*T`" + `, construido con sus campos.
+
+Ajusta el patrón de la regla, o limítala con ` + "`packages`" + `, para que solo
+coincida con structs no genéricos.`},
+
+	{ConstructorTaken, Error, "El constructor de un struct ya está declarado", `
+newman genera el constructor ` + "`New<Tipo>`" + ` de cada módulo desde struct en
+` + "`newman_structs_gen.go`" + `, en el paquete del tipo. Si el paquete ya declara una
+función con ese nombre, las dos chocarían.
+
+Borra la función, si es un constructor escrito a mano que newman ya
+reemplaza, o ajusta la regla para que no coincida con el tipo y deja el
+constructor como está.`},
+
+	{BadField, Error, "Tag newman inválido en un campo", `
+Todos los campos de un módulo desde struct se inyectan. El tag ` + "`newman`" + ` solo
+acepta dos formas:
+
+` + "```go" + `
+type UsersController struct {
+	users   *UsersService
+	db      *sql.DB  ` + "`newman:\"replica\"`" + ` // recibe el módulo con ese identificador
+	metrics *Metrics ` + "`newman:\"-\"`" + `       // no se inyecta
+}
+` + "```" + `
+
+Un campo ` + "`newman.All[T]`" + ` recibe todos los módulos del tipo y no lleva
+identificador.`},
+
+	{BadInit, Error, "Init con una firma inválida", `
+Si ` + "`*T`" + ` tiene un método ` + "`Init`" + `, el constructor generado lo llama una vez
+asignados los campos, para terminar de preparar el valor. Debe ser ` + "`Init()`" + ` o
+` + "`Init() error`" + `; con error, el constructor devuelve ` + "`(*T, error)`" + `.
+
+Si el método no es eso, renómbralo.`},
 
 	{UnknownDirective, Error, "Directiva desconocida", `
 Las directivas de newman son ` + "`//newman:named`" + `, ` + "`//newman:inject`" + `,

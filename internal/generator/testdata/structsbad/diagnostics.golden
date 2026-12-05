@@ -1,0 +1,16 @@
+main.go:7:6: newman: a rule of newman.yaml makes main.MailService a struct module, but it is not a struct type (NM110)
+	narrow the pattern of the rule, or add packages to it, so that it only matches struct types
+main.go:12:6: newman: struct module main.PairService must not be generic (NM110)
+main.go:15:6: newman: main.AliasService is an alias; a struct module is the struct type it names, declared with type AliasService struct (NM110)
+main.go:22:6: newman: main.NewCartService is declared, but newman generates it as the constructor of the struct module main.CartService (NM111)
+	remove NewCartService, or narrow the rule of newman.yaml so that it does not match CartService
+main.go:26:2: newman: invalid tag newman:"" on field pay of main.OrderService: use newman:"-" to leave the field out, or newman:"<name>" to receive a named module; use a letter followed by letters, digits, '_', '-' or '.' (NM112)
+main.go:27:2: newman: invalid tag newman:"two words" on field other of main.OrderService: use newman:"-" to leave the field out, or newman:"<name>" to receive a named module; use a letter followed by letters, digits, '_', '-' or '.' (NM112)
+main.go:32:2: newman: field all of main.ListService has type newman.All[*main.PayService], which receives every module of the type, named or not; remove its tag newman:"x" (NM112)
+main.go:38:21: newman: method Init of struct module main.InitService must be Init() or Init() error; it is Init(n int) bool (NM113)
+	newman calls Init once the fields are set; rename the method if it is not that
+main.go:41:6: newman: main.UsersController matches 2 rules; a struct module must match one (NM602)
+	the rule structs: "*Controller" at newman.yaml:5:5
+	the rule structs: "Users*" at newman.yaml:7:5
+main.go:45:1: newman: //newman:inject is not allowed on struct module main.ShopController; tag the field instead: `newman:"<name>"` (NM203)
+main.go:52:1: newman: newman directives are only allowed on the struct types that a structs rule of newman.yaml makes modules; Plain is not one (NM203)

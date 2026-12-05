@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=../../newman.schema.json
+version: 1
+rules:
+  # Struct types named *Store, *Service or *Controller are modules: newman
+  # generates their constructors in newman_structs_gen.go.
+  - structs: "*Store"
+    lifetime: singleton
+  - structs: "*Service"
+    lifetime: singleton
+  - structs: "*Controller"
+    lifetime: factory
+  # Functions named New*Clock are constructors too.
+  - funcs: "New*Clock"
+    lifetime: singleton

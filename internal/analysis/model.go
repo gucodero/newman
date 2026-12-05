@@ -58,6 +58,11 @@ type Provider struct {
 	// then the interface; Func, Scope and Named are those of Bound, and its
 	// only parameter needs Bound. Pos is that of the directive.
 	Bound *Provider
+	// Struct is set on a struct module: the struct type, whose constructor
+	// Func newman generates; see StructsFilename. Init says whether it calls
+	// the Init method of the type.
+	Struct *types.TypeName
+	Init   InitKind
 	// Pos is where diagnostics about the module point: its constructor, its
 	// parameter of NewmanScope, its //newman:bind directive or, for a
 	// collection, the first parameter that needs it.

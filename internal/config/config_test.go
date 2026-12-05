@@ -21,11 +21,13 @@ rules:
   - funcs: "New*Repo"
     packages: "example.com/app/..."
     lifetime: scoped
+  - structs: "*Controller"
+    lifetime: factory
 `))
 	if len(diags) != 0 {
 		t.Fatalf("diagnostics:\n%s", diags.Format(""))
 	}
-	if len(f.Rules) != 2 {
+	if len(f.Rules) != 3 || f.Rules[2].Structs != "*Controller" || f.Rules[2].Funcs != "" {
 		t.Fatalf("got %d rules", len(f.Rules))
 	}
 	r := f.Rules[1]
@@ -48,6 +50,8 @@ func TestParseErrors(t *testing.T) {
 		{"no lifetime", "version: 1\nrules:\n  - funcs: New*\n", "newman.yaml:3:5: newman: a rule needs lifetime"},
 		{"lifetime not a scalar", "version: 1\nrules:\n  - funcs: New*\n    lifetime: [singleton]\n", `unknown lifetime ""`},
 		{"funcs empty", "version: 1\nrules:\n  - funcs: \"\"\n    lifetime: factory\n", "funcs must be a pattern"},
+		{"funcs and structs", "version: 1\nrules:\n  - funcs: New*\n    structs: \"*X\"\n    lifetime: factory\n", "newman.yaml:4:14: newman: a rule has funcs or structs, not both"},
+		{"bad structs", "version: 1\nrules:\n  - structs: \"[x\"\n    lifetime: factory\n", `structs "[x" is not a valid pattern`},
 		{"packages empty", "version: 1\nrules:\n  - funcs: New*\n    packages: /...\n    lifetime: factory\n", `packages "/..." must be an import path`},
 	}
 	for _, tt := range tests {
@@ -63,6 +67,29 @@ func TestParseErrors(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestMatchStruct(t *testing.T) {
+	r := &Rule{Structs: "*Controller", Packages: "example.com/app/..."}
+	for _, tt := range []struct {
+		pkg, name string
+		want      bool
+	}{
+		{"example.com/app/users", "UsersController", true},
+		{"example.com/app/users", "Controller", true},
+		{"example.com/app/users", "UsersService", false},
+		{"example.com/other", "UsersController", false},
+	} {
+		if got := r.MatchStruct(tt.pkg, tt.name); got != tt.want {
+			t.Errorf("MatchStruct(%q, %q) = %v", tt.pkg, tt.name, got)
+		}
+	}
+	if r.Match("example.com/app/users", "NewUsersController") {
+		t.Error("a structs rule matches a function")
+	}
+	if (&Rule{Funcs: "New*"}).MatchStruct("a", "NewX") {
+		t.Error("a funcs rule matches a type")
 	}
 }
 
@@ -155,7 +182,7 @@ func TestSchema(t *testing.T) {
 		keys = append(keys, k)
 	}
 	slices.Sort(keys)
-	if !slices.Equal(keys, []string{"funcs", "lifetime", "packages"}) || !slices.Equal(items.Required, []string{"funcs", "lifetime"}) {
+	if !slices.Equal(keys, []string{"funcs", "lifetime", "packages", "structs"}) || !slices.Equal(items.Required, []string{"lifetime"}) {
 		t.Errorf("rule keys %v, required %v", keys, items.Required)
 	}
 	var want []string

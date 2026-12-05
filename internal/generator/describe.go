@@ -58,6 +58,9 @@ type Module struct {
 	// input, the constructor of the module for a bound interface, empty for
 	// a collection.
 	Func string `json:"func,omitempty"`
+	// Struct is set on a struct module: its type, with its full package
+	// path. Func is then the constructor that newman generates for it.
+	Struct string `json:"struct,omitempty"`
 	Position
 	// Args are the types of the //newman:arg parameters: the module is then
 	// received only through a provider that takes them.
@@ -161,6 +164,9 @@ func (r *Result) Describe() *Program {
 		}
 		if p.Func != nil {
 			m.Func = p.Func.Pkg().Path() + "." + p.Func.Name()
+		}
+		if p.Struct != nil && p.Bound == nil {
+			m.Struct = p.Struct.Pkg().Path() + "." + p.Struct.Name()
 		}
 		for _, t := range p.ArgTypes() {
 			m.Args = append(m.Args, types.TypeString(t, nil))

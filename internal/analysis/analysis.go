@@ -149,7 +149,7 @@ func loadPackages(cfg Config) ([]*packages.Package, diag.List, error) {
 		diags.Report(diag.NoPackages, token.Position{}, "no packages matched %s", strings.Join(patterns, " "))
 		return nil, diags, nil
 	}
-	collectLoadErrors(pkgs, &diags)
+	collectLoadErrors(pkgs, cfg.Rules, &diags)
 	return pkgs, diags, nil
 }
 
@@ -174,6 +174,15 @@ func (d *declarations) scan(pkg *packages.Package, diags *diag.List) {
 	directives := collectDirectives(pkg, diags)
 	scope := pkg.Types.Scope()
 	for _, name := range scope.Names() {
+		if tn, ok := scope.Lookup(name).(*types.TypeName); ok {
+			ds := directives.of(tn)
+			if s, ok := d.classifyStruct(pkg, tn, diags); ok {
+				d.providers = append(d.providers, scanStruct(pkg, tn, s, ds, diags)...)
+			} else if ds.any() {
+				diags.Report(diag.Misplaced, ds.pos, "newman directives are only allowed on the struct types that a structs rule of newman.yaml makes modules; %s is not one", name)
+			}
+			continue
+		}
 		fn, ok := scope.Lookup(name).(*types.Func)
 		if !ok {
 			continue

@@ -118,6 +118,9 @@ type outcome struct {
 	path    string
 	modules int
 	file    fileStatus
+	// files are the other generated files: the constructors of struct
+	// modules.
+	files   []fileOutcome
 	res     *generator.Result // nil when generation failed
 	program *generator.Program
 }
@@ -132,7 +135,16 @@ const (
 	fileUpToDate  fileStatus = "up-to-date"
 	fileOutOfDate fileStatus = "out-of-date"
 	fileMissing   fileStatus = "missing"
+	// For a file that newman no longer generates:
+	fileRemoved fileStatus = "removed"
+	fileStale   fileStatus = "stale" // -check: it still exists
 )
+
+// fileOutcome is what happened to one of the other generated files.
+type fileOutcome struct {
+	path   string
+	status fileStatus
+}
 
 // generate runs the generator and does what the flags ask with the result.
 func generate(cfg generator.Config, dot string, dryRun, check bool, stdout io.Writer) *outcome {
@@ -158,14 +170,33 @@ func generate(cfg generator.Config, dot string, dryRun, check bool, stdout io.Wr
 	case dryRun:
 		_, _ = stdout.Write(res.Source)
 		o.file = filePrinted
+		for _, f := range res.Files {
+			if f.Source != nil {
+				fmt.Fprintf(stdout, "\n// newman: %s\n\n", f.Path)
+				_, _ = stdout.Write(f.Source)
+				o.files = append(o.files, fileOutcome{f.Path, filePrinted})
+			}
+		}
 	case check:
-		o.checkUpToDate(res)
+		o.file = o.checkFile(res.Path, res.Source)
+		for _, f := range res.Files {
+			if st := o.checkFile(f.Path, f.Source); st != fileUpToDate {
+				o.files = append(o.files, fileOutcome{f.Path, st})
+			}
+		}
 	default:
 		if err := res.Write(); err != nil {
 			o.err, o.status = err.Error(), 1
 			return o
 		}
 		o.file = fileWritten
+		for _, f := range res.Files {
+			st := fileWritten
+			if f.Source == nil {
+				st = fileRemoved
+			}
+			o.files = append(o.files, fileOutcome{f.Path, st})
+		}
 	}
 	return o
 }
@@ -179,20 +210,27 @@ func writeDOT(res *generator.Result, path string) error {
 	return os.WriteFile(path, buf.Bytes(), 0o644)
 }
 
-// checkUpToDate implements -check: the generated file must hold what newman
-// would write.
-func (o *outcome) checkUpToDate(res *generator.Result) {
-	current, err := os.ReadFile(res.Path)
+// checkFile implements -check for one file: it must hold what newman would
+// write, or not exist when want is nil.
+func (o *outcome) checkFile(path string, want []byte) fileStatus {
+	current, err := os.ReadFile(path)
 	switch {
+	case want == nil && errors.Is(err, iofs.ErrNotExist):
+		return fileUpToDate
+	case want == nil && err == nil:
+		o.status = 1
+		return fileStale
 	case errors.Is(err, iofs.ErrNotExist):
-		o.file, o.status = fileMissing, 1
+		o.status = 1
+		return fileMissing
 	case err != nil:
 		o.err, o.status = err.Error(), 1
-	case !bytes.Equal(current, res.Source):
-		o.file, o.status = fileOutOfDate, 1
-	default:
-		o.file = fileUpToDate
+		return fileNone
+	case !bytes.Equal(current, want):
+		o.status = 1
+		return fileOutOfDate
 	}
+	return fileUpToDate
 }
 
 // writeText writes the outcome for people, compiler-style, with paths
@@ -217,6 +255,24 @@ func (o *outcome) writeText(w io.Writer, cwd string) {
 		fmt.Fprintf(w, "newman: %s is out of date; run go generate\n", rel)
 	case fileMissing:
 		fmt.Fprintf(w, "newman: %s does not exist; run go generate\n", rel)
+	}
+	for _, f := range o.files {
+		rel, err := filepath.Rel(cwd, f.path)
+		if err != nil {
+			rel = f.path
+		}
+		switch f.status {
+		case fileWritten:
+			fmt.Fprintf(w, "newman: wrote %s\n", rel)
+		case fileRemoved:
+			fmt.Fprintf(w, "newman: removed %s, which has no struct modules now\n", rel)
+		case fileOutOfDate:
+			fmt.Fprintf(w, "newman: %s is out of date; run go generate\n", rel)
+		case fileMissing:
+			fmt.Fprintf(w, "newman: %s does not exist; run go generate\n", rel)
+		case fileStale:
+			fmt.Fprintf(w, "newman: %s is no longer generated; run go generate to remove it\n", rel)
+		}
 	}
 }
 
@@ -249,6 +305,13 @@ type jsonOutput struct {
 	File    string     `json:"file"`
 	Status  fileStatus `json:"status"`
 	Modules int        `json:"modules"`
+	// Files are the other generated files whose status is not up-to-date.
+	Files []jsonFile `json:"files,omitempty"`
+}
+
+type jsonFile struct {
+	File   string     `json:"file"`
+	Status fileStatus `json:"status"`
 }
 
 // writeJSON writes the outcome for programs: absolute paths, and every
@@ -265,6 +328,9 @@ func (o *outcome) writeJSON(w io.Writer) {
 	}
 	if o.file != fileNone {
 		j.Output = &jsonOutput{File: o.path, Status: o.file, Modules: o.modules}
+		for _, f := range o.files {
+			j.Output.Files = append(j.Output.Files, jsonFile{File: f.path, Status: f.status})
+		}
 	}
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")

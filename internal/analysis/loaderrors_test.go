@@ -63,7 +63,7 @@ func TestReportCompilerOutput(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var diags diag.List
-			reportCompilerOutput(tt.msg, &diags)
+			reportCompilerOutput(tt.msg, nil, &diags)
 			var got []string
 			for _, d := range diags {
 				if d.Severity != diag.Error {
@@ -80,7 +80,7 @@ func TestReportCompilerOutput(t *testing.T) {
 
 	t.Run("position and text", func(t *testing.T) {
 		var diags diag.List
-		reportCompilerOutput("# pkg\nf.go:3:5: undefined: runApp\nf.go:4:1: something else", &diags)
+		reportCompilerOutput("# pkg\nf.go:3:5: undefined: runApp\nf.go:4:1: something else", nil, &diags)
 		if len(diags) != 1 {
 			t.Fatalf("got %d diagnostics, want 1:\n%s", len(diags), diags)
 		}
@@ -95,7 +95,7 @@ func TestReportCompilerOutput(t *testing.T) {
 	t.Run("appends", func(t *testing.T) {
 		var diags diag.List
 		diags.Report(diag.CompileError, token.Position{}, "earlier")
-		reportCompilerOutput("# pkg\nf.go:4:1: later", &diags)
+		reportCompilerOutput("# pkg\nf.go:4:1: later", nil, &diags)
 		if len(diags) != 2 || diags[0].Message != "earlier" || diags[1].Message != "later" {
 			t.Errorf("got:\n%s", diags)
 		}

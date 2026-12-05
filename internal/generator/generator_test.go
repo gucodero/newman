@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"flag"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -57,11 +58,17 @@ func golden(t *testing.T, fixtureName, name, got string) {
 // newmangen tag) and fails on any error: the generated code must compile.
 func typeCheck(t *testing.T, dir string, res *Result) {
 	t.Helper()
+	overlay := map[string][]byte{res.Path: res.Source}
+	for _, f := range res.Files {
+		if f.Source != nil {
+			overlay[f.Path] = f.Source
+		}
+	}
 	cfg := &packages.Config{
 		Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax |
 			packages.NeedTypes | packages.NeedTypesInfo | packages.NeedImports,
 		Dir:     dir,
-		Overlay: map[string][]byte{res.Path: res.Source},
+		Overlay: overlay,
 	}
 	pkgs, err := packages.Load(cfg, "./...")
 	if err != nil {
@@ -263,6 +270,11 @@ func TestGenerateCompiles(t *testing.T) {
 			"// allPool provides store.Pools (factory): every module of type *pg.Pool.",
 			"return store.Pools{p0}, nil",
 		}},
+		{"structs", "", []string{
+			"func (s *newmanScope) usersController() (out *users.UsersController, err error) {",
+			"return users.NewUsersController(p0, s.usersRepo, p1), nil",
+			"return newHealthController(p0), nil",
+		}},
 		{"configrules", "", []string{
 			"func (m *newmanModules) httpClient() (*HTTPClient, error) {",
 			"newman.Bind[*HTTPClient](m.container, newman.ScopeSingleton, m.httpClient)",
@@ -301,6 +313,14 @@ func TestGenerateCompiles(t *testing.T) {
 			warnings := res.Warnings.Format(abs)
 			golden(t, tt.fixture, "newman_gen.go.golden", src)
 			golden(t, tt.fixture, "warnings.golden", warnings)
+			if len(res.Files) > 0 {
+				var all strings.Builder
+				for _, f := range res.Files {
+					rel, _ := filepath.Rel(abs, f.Path)
+					fmt.Fprintf(&all, "// %s\n%s\n", filepath.ToSlash(rel), f.Source)
+				}
+				golden(t, tt.fixture, "structs.golden", all.String())
+			}
 			prog := res.Describe()
 			checkDescription(t, prog, src)
 			desc, err := json.MarshalIndent(prog, "", "  ")
@@ -317,7 +337,7 @@ func TestGenerateCompiles(t *testing.T) {
 			if w := warnings; tt.fixture == "noapp" && !strings.Contains(w, "//newman:eager on app.NewPoolSingleton has no effect: runApp builds eager singletons, and there is no NewmanApplication") {
 				t.Errorf("warnings miss //newman:eager without NewmanApplication:\n%s", w)
 			}
-			if !strings.HasPrefix(tt.fixture, "scope") && strings.Contains(src, "newmanScope") {
+			if !strings.HasPrefix(tt.fixture, "scope") && tt.fixture != "structs" && strings.Contains(src, "newmanScope") {
 				t.Error("newmanScope must not be generated without NewmanScope or scoped modules")
 			}
 			if tt.fixture == "scopes" && strings.Contains(src, "ScopeScoped") {
@@ -411,6 +431,19 @@ func TestGenerateErrors(t *testing.T) {
 			"main.go:9:24: newman: NewmanApplication cannot depend on main.RequestID (parameter #0 of main.NewmanScope)",
 		}},
 		{"twoapps", []string{"NewmanApplication is declared in 2 packages", "declared at two/two.go:3:6"}},
+		{"structsbad", []string{
+			"a rule of newman.yaml makes main.MailService a struct module, but it is not a struct type (NM110)",
+			"struct module main.PairService must not be generic (NM110)",
+			"main.AliasService is an alias; a struct module is the struct type it names",
+			"main.NewCartService is declared, but newman generates it as the constructor of the struct module main.CartService (NM111)",
+			`invalid tag newman:"" on field pay of main.OrderService`,
+			`invalid tag newman:"two words" on field other of main.OrderService`,
+			"field all of main.ListService has type newman.All[*main.PayService], which receives every module of the type, named or not; remove its tag newman:\"x\" (NM112)",
+			"method Init of struct module main.InitService must be Init() or Init() error; it is Init(n int) bool (NM113)",
+			"main.UsersController matches 2 rules; a struct module must match one (NM602)",
+			"//newman:inject is not allowed on struct module main.ShopController",
+			"newman directives are only allowed on the struct types that a structs rule of newman.yaml makes modules; Plain is not one (NM203)",
+		}},
 		{"configconflict", []string{
 			"main.go:7:6: newman: main.NewHTTPClient matches 2 rules; a constructor must match one (NM602)",
 			"main.go:12:6: newman: main.NewDBSingleton matches 2 rules; a constructor must match one (NM602)",
@@ -421,8 +454,8 @@ func TestGenerateErrors(t *testing.T) {
 			`newman.yaml:3:12: newman: funcs "Make*Client" must start with New, like the name of every constructor (NM601)`,
 			`newman.yaml:5:12: newman: funcs "New[Client" is not a valid pattern`,
 			`newman.yaml:6:15: newman: unknown lifetime "forever"; it is singleton, factory or scoped (NM601)`,
-			"newman.yaml:7:5: newman: a rule needs funcs",
-			`newman.yaml:8:5: newman: unknown key "scope" in a rule; the keys are funcs, packages, lifetime (NM601)`,
+			"newman.yaml:7:5: newman: a rule needs funcs, the pattern of the names of its constructors",
+			`newman.yaml:8:5: newman: unknown key "scope" in a rule; the keys are funcs, structs, packages, lifetime (NM601)`,
 			`newman.yaml:10:15: newman: packages "a/.../b" must be an import path`,
 		}},
 		{"mainctor", []string{"tool/main.go:6:6: newman: constructor main.NewToolSingleton is declared in another main package"}},
@@ -520,7 +553,7 @@ func TestGenerateErrors(t *testing.T) {
 			"main.go:10:1: newman: unknown directive //newman:nmed; did you mean //newman:named?",
 			`main.go:13:1: newman: invalid identifier "Bad!" in //newman:named`,
 			`main.go:16:1: newman: "// newman:named spaced" is not a newman directive`,
-			"main.go:19:1: newman: //newman:named must be in the doc comment of a function, right above it",
+			"main.go:19:1: newman: //newman:named must be in the doc comment of a function or a struct type, right above it",
 			"main.go:23:1: newman: newman directives are only allowed on constructors",
 			"main.go:26:1: newman: //newman:inject refers to parameter x; constructor main.NewEFactory has parameters a",
 			`main.go:29:1: newman: malformed "broken" in //newman:inject`,
@@ -765,7 +798,7 @@ func TestOutputOutsideScannedPackages(t *testing.T) {
 // compares the result with the committed newman_gen.go files. Run with
 // -update to rewrite them.
 func TestExamplesUpToDate(t *testing.T) {
-	for _, ex := range []string{"examples/basic", "examples/multipkg", "bench/app", "bench/scope"} {
+	for _, ex := range []string{"examples/basic", "examples/multipkg", "examples/structs", "bench/app", "bench/scope"} {
 		t.Run(ex, func(t *testing.T) {
 			t.Parallel()
 			dir := filepath.Join("..", "..", filepath.FromSlash(ex))
@@ -785,6 +818,12 @@ func TestExamplesUpToDate(t *testing.T) {
 			}
 			if !bytes.Equal(got, res.Source) {
 				t.Errorf("%s is stale; run go generate ./examples/... ./bench/app ./bench/scope or go test ./internal/generator -update", res.Path)
+			}
+			for _, f := range res.Files {
+				got, err := os.ReadFile(f.Path)
+				if err != nil || !bytes.Equal(got, f.Source) {
+					t.Errorf("%s is stale; run go generate ./examples/... or go test ./internal/generator -update", f.Path)
+				}
 			}
 		})
 	}

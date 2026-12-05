@@ -86,15 +86,16 @@ type bindExpr struct {
 // any reports whether the function has directives.
 func (ds *funcDirectives) any() bool { return ds.pos.IsValid() }
 
-// directiveSet holds the directives of the functions of a package.
-type directiveSet map[*types.Func]*funcDirectives
+// directiveSet holds the directives of the functions and types of a
+// package. A type has directives when it is a struct module.
+type directiveSet map[types.Object]*funcDirectives
 
 // noDirectives is what of returns for a function without directives.
 var noDirectives = new(funcDirectives)
 
-// of returns the directives of fn, never nil.
-func (s directiveSet) of(fn *types.Func) *funcDirectives {
-	if ds := s[fn]; ds != nil {
+// of returns the directives of a function or type, never nil.
+func (s directiveSet) of(obj types.Object) *funcDirectives {
+	if ds := s[obj]; ds != nil {
 		return ds
 	}
 	return noDirectives
@@ -107,18 +108,29 @@ func collectDirectives(pkg *packages.Package, diags *diag.List) directiveSet {
 	out := make(directiveSet)
 	for _, file := range pkg.Syntax {
 		attached := make(map[*ast.Comment]bool)
-		for _, decl := range file.Decls {
-			fd, ok := decl.(*ast.FuncDecl)
-			if !ok || fd.Doc == nil {
-				continue
+		directivesOf := func(doc *ast.CommentGroup) []*ast.Comment {
+			if doc == nil {
+				return nil
 			}
 			var list []*ast.Comment
-			for _, c := range fd.Doc.List {
+			for _, c := range doc.List {
 				if isDirective(c.Text) {
 					attached[c] = true
 					list = append(list, c)
 				}
 			}
+			return list
+		}
+		for _, decl := range file.Decls {
+			if gd, ok := decl.(*ast.GenDecl); ok && gd.Tok == token.TYPE {
+				collectTypeDirectives(pkg, gd, directivesOf, out, diags)
+				continue
+			}
+			fd, ok := decl.(*ast.FuncDecl)
+			if !ok {
+				continue
+			}
+			list := directivesOf(fd.Doc)
 			if len(list) == 0 {
 				continue
 			}
@@ -147,7 +159,7 @@ func collectDirectives(pkg *packages.Package, diags *diag.List) directiveSet {
 				pos := pkg.Fset.Position(c.Pos())
 				switch {
 				case isDirective(c.Text) && !attached[c]:
-					diags.Report(diag.Misplaced, pos, "%s must be in the doc comment of a function, right above it (no blank line in between)", firstField(c.Text))
+					diags.Report(diag.Misplaced, pos, "%s must be in the doc comment of a function or a struct type, right above it (no blank line in between)", firstField(c.Text))
 				case isSpacedDirective(c.Text):
 					diags.Report(diag.Malformed, pos, "%q is not a newman directive: write it with no space after //, as %s", c.Text,
 						"//"+strings.TrimLeft(strings.TrimPrefix(c.Text, "//"), " \t"))
@@ -156,6 +168,26 @@ func collectDirectives(pkg *packages.Package, diags *diag.List) directiveSet {
 		}
 	}
 	return out
+}
+
+// collectTypeDirectives adds the directives of the types that gd declares:
+// those in the doc comment of the declaration, when it declares one type,
+// or of each type in a group.
+func collectTypeDirectives(pkg *packages.Package, gd *ast.GenDecl, directivesOf func(*ast.CommentGroup) []*ast.Comment, out directiveSet, diags *diag.List) {
+	for _, spec := range gd.Specs {
+		ts := spec.(*ast.TypeSpec)
+		list := directivesOf(ts.Doc)
+		if len(gd.Specs) == 1 && !gd.Lparen.IsValid() {
+			list = append(directivesOf(gd.Doc), list...)
+		}
+		if len(list) == 0 {
+			continue
+		}
+		obj := pkg.TypesInfo.Defs[ts.Name]
+		if ds := parseDirectives(pkg.Fset, list, diags); ds != nil && obj != nil {
+			out[obj] = ds
+		}
+	}
 }
 
 func isDirective(text string) bool { return strings.HasPrefix(text, directivePrefix) }

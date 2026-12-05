@@ -52,7 +52,7 @@ func main() {
 - [Instalación](#instalación)
 - [Inicio rápido](#inicio-rápido)
 - [Convenciones](#convenciones)
-- [Otros nombres de constructor: newman.yaml](#otros-nombres-de-constructor-newmanyaml)
+- [newman.yaml: reglas propias](#newmanyaml-reglas-propias)
 - [Factory vs Singleton](#factory-vs-singleton)
 - [Singletons al arrancar: //newman:eager](#singletons-al-arrancar-newmaneager)
 - [Providers: resolver cuando se necesita](#providers-resolver-cuando-se-necesita)
@@ -182,15 +182,15 @@ Detalles:
 - Los constructores no exportados (`newClockSingleton`) se permiten sólo en el
   mismo paquete donde se genera `newman_gen.go`.
 - Los archivos `_test.go` no se analizan.
-- Un archivo `newman.yaml` puede declarar otros nombres de constructor (ver
-  [newman.yaml](#otros-nombres-de-constructor-newmanyaml)).
+- Un archivo `newman.yaml` puede declarar otros nombres de constructor y
+  módulos desde structs (ver [newman.yaml](#newmanyaml-reglas-propias)).
 
-## Otros nombres de constructor: newman.yaml
+## newman.yaml: reglas propias
 
 Las convenciones ponen la vida en el nombre. Cuando un proyecto o un framework
-ya tiene sus propios nombres (`NewHTTPClient`, `NewUsersHandler`), un
-`newman.yaml` declara con reglas qué otras funciones son constructores y con
-qué vida, sin tocar newman:
+ya tiene sus propios nombres (`NewHTTPClient`, `UsersController`), un
+`newman.yaml` declara con reglas qué otras funciones son constructores, qué
+structs son módulos y con qué vida, sin tocar newman:
 
 ```yaml
 # yaml-language-server: $schema=https://raw.githubusercontent.com/gucodero/newman/main/newman.schema.json
@@ -198,32 +198,97 @@ version: 1
 rules:
   - funcs: "New*Client"         # NewHTTPClient, NewStripeClient...
     lifetime: singleton
-  - funcs: "New*Handler"
+  - structs: "*Service"         # UsersService, OrdersService...
+    lifetime: singleton
+  - structs: "*Controller"
     packages: "example.com/app/http/..."
     lifetime: factory
 ```
 
-- `funcs` es un patrón de [`path.Match`](https://pkg.go.dev/path#Match) para el
-  nombre de la función: `*` es cualquier texto, `?` un carácter y `[...]` una
-  clase. Empieza con `New`, y como en las convenciones, después de `New` va una
-  mayúscula, un dígito o `_`: `New*` no hace constructor a `Newsletter`.
+- Cada regla tiene `funcs` o `structs`: un patrón de
+  [`path.Match`](https://pkg.go.dev/path#Match) para el nombre de la función
+  o del tipo (`*` es cualquier texto, `?` un carácter y `[...]` una clase).
 - `packages`, opcional, limita la regla a paquetes: una ruta de importación, un
   patrón (`example.com/app/*`) o una ruta terminada en `/...` para ella y los
   paquetes que tiene debajo.
 - `lifetime` es `singleton`, `factory` o `scoped`.
-- Una función que coincide con una regla es un constructor en todo lo demás:
-  las mismas firmas, directivas, reemplazos en pruebas (`newmanReplace(t).HTTPClient(fake)`)
-  y diagnósticos.
-- Las convenciones siguen activas. Una función que coincide con dos reglas, o
-  con una regla y una convención, es un error (NM602): newman no elige. Una
-  regla que no coincide con ninguna función es un aviso (NM603), y un archivo
-  mal escrito (clave desconocida, patrón inválido, vida que no existe), un
-  error (NM601) con la línea.
+- Las convenciones siguen activas. Una función o un tipo que coincide con dos
+  reglas, o una función que coincide con una regla y una convención, es un
+  error (NM602): newman no elige. Una regla que no coincide con nada es un
+  aviso (NM603), y un archivo mal escrito (clave desconocida, patrón inválido,
+  vida que no existe), un error (NM601) con la línea.
 - newman busca `newman.yaml` en el directorio donde corre y en sus padres, hasta
   el que tiene `go.mod`; aplica el primero que encuentra. Con `//go:generate`,
   donde corre es el directorio del paquete.
 - [`newman.schema.json`](newman.schema.json) describe el formato: con la línea
   `yaml-language-server` del ejemplo, los editores lo validan y autocompletan.
+
+### Funciones: `funcs`
+
+Una función que coincide con una regla `funcs` es un constructor en todo lo
+demás: las mismas firmas, directivas, reemplazos en pruebas
+(`newmanReplace(t).HTTPClient(fake)`) y diagnósticos. El patrón empieza con
+`New`, y como en las convenciones, después de `New` va una mayúscula, un dígito
+o `_`: `New*` no hace constructor a `Newsletter`.
+
+### Módulos desde structs: `structs`
+
+Con una regla `structs` no hace falta escribir constructores: el módulo de un
+struct `T` es `*T`, y sus dependencias son **todos sus campos**.
+
+```go
+package users
+
+type UsersService struct {
+	store   *UsersStore
+	db      *sql.DB      `newman:"replica"` // el módulo con ese identificador
+	log     *slog.Logger `newman:"-"`       // no se inyecta
+}
+
+// Init, si existe, corre una vez asignados los campos.
+func (s *UsersService) Init() error {
+	s.log = slog.Default()
+	return nil
+}
+```
+
+newman genera su constructor en `newman_structs_gen.go`, en el paquete del
+tipo, y desde ahí lo trata como a cualquier otro:
+
+```go
+// NewUsersService returns a new UsersService with its fields set. newman generates it
+// for the struct module UsersService, and it returns the error of Init.
+func NewUsersService(store *UsersStore, db *sql.DB) (*UsersService, error) {
+	v := &UsersService{store: store, db: db}
+	if err := v.Init(); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+```
+
+- Todos los campos se inyectan, también los no exportados y los embebidos,
+  salvo los que llevan `newman:"-"`. Un campo `newman:"<id>"` recibe el módulo
+  con ese identificador, como `//newman:inject`. Los campos de tipo
+  `newman.Provider[T]` y `newman.All[T]` funcionan como los parámetros.
+- Si `*T` tiene `Init()` o `Init() error`, el constructor lo llama una vez
+  asignados los campos; con error, el constructor devuelve `(*T, error)`. Otro
+  `Init` es un error (NM113).
+- El constructor se llama `New<Tipo>`, o `new<Tipo>` para un tipo no exportado,
+  que entonces solo se usa desde el paquete de `newman_gen.go`. Si el paquete
+  ya declara una función con ese nombre, es un error (NM111): borra el
+  constructor escrito a mano, o ajusta la regla.
+- Sobre el tipo se pueden poner `//newman:named`, `//newman:bind` y
+  `//newman:eager`; `//newman:inject` y `//newman:arg` no (usa el tag del
+  campo, o escribe una factory para recibir argumentos).
+- Una regla que coincide con una interfaz, un alias o un struct genérico es un
+  error (NM110).
+- newman reescribe `newman_structs_gen.go` en cada paquete escaneado que tiene
+  structs módulo, y borra el de los paquetes que ya no tienen ninguno; `-check`
+  los compara todos. El código del paquete puede llamar al constructor antes
+  de que exista: newman no reporta ese `undefined`.
+
+Ver [examples/structs](examples/structs).
 
 ## Factory vs Singleton
 
@@ -824,8 +889,9 @@ newman [flags] [packages]
   -tags list  build tags adicionales, separados por comas
   -dot file   escribe además el grafo en formato Graphviz DOT
   -dry-run    imprime el código generado en stdout en lugar de escribirlo
-  -check      no escribe nada; termina con código 1 si newman_gen.go falta o
-              no coincide con lo que newman generaría (para CI)
+  -check      no escribe nada; termina con código 1 si newman_gen.go o un
+              newman_structs_gen.go falta, no coincide con lo que newman
+              generaría o ya no debería existir (para CI)
   -json       escribe el resultado en JSON en stdout, en lugar de texto en stderr
   -inspect    como -json, y además describe el programa: sus módulos, sus
               dependencias y cómo los alcanza el código generado
@@ -844,7 +910,10 @@ newman: newman_gen.go is out of date; run go generate
 - Con `-json` la salida es un objeto con el mismo código de salida que el
   texto. Las rutas son absolutas, y cada diagnóstico trae su código y el
   enlace a su documentación. `output` describe el archivo generado, y su
-  `status` es `written`, `up-to-date`, `out-of-date` o `missing`. Un cambio que
+  `status` es `written`, `up-to-date`, `out-of-date` o `missing`. Si hay
+  módulos desde structs, `output.files` lista los `newman_structs_gen.go` cuyo
+  estado no es `up-to-date`: además `removed` (ya no tenía structs módulo y se
+  borró) o `stale` (con `-check`, existe y ya no debería). Un cambio que
   pueda romper a quien lo lee incrementa `version`. No se combina con
   `-dry-run`, que también escribe en stdout.
 
@@ -1131,7 +1200,8 @@ internal/analysis/      paso 1: go/packages + go/types → constructores, Newman
 internal/depgraph/      paso 2: DAG con github.com/dominikbraun/graph (PreventCycles,
                         ShortestPath para reconstruir ciclos, StableTopologicalSort) y
                         el grafo en DOT, escrito en un orden fijo
-internal/codegen/       paso 3: genera newman_gen.go (módulos, container, runApp, scope) + gofmt
+internal/codegen/       paso 3: genera newman_gen.go (módulos, container, runApp, scope) y
+                        los newman_structs_gen.go de los módulos desde structs + gofmt
 internal/generator/     orquesta los tres pasos y elige el paquete de salida
 internal/diag/          diagnósticos estilo compilador, con sus códigos y su documentación
 examples/               ejemplos ejecutables
@@ -1145,6 +1215,10 @@ examples/               ejemplos ejecutables
   constructores con el mismo nombre, laziness observable y una segunda base de
   datos con identificador (`replica`) que usa el repositorio de órdenes y un
   handler singleton que crea un reporte por petición con un `newman.Provider`.
+- [examples/structs](examples/structs): un `newman.yaml` con reglas `structs` y
+  `funcs`; store, servicio y controller escritos como structs, sin
+  constructores, con `Init` y un campo excluido con `newman:"-"`, y un
+  reemplazo en pruebas.
 - [internal/generator/testdata](internal/generator/testdata): un fixture por
   caso de error (ciclo, auto-ciclo, faltante, duplicado, firmas inválidas,
   no exportados, dos aplicaciones, identificadores reservados, archivo generado
@@ -1155,6 +1229,7 @@ examples/               ejemplos ejecutables
 
 ```sh
 go generate ./examples/...     # regenera los ejemplos
+go run ./examples/structs
 go run ./examples/multipkg
 APP_DSN=invalid go run ./examples/multipkg   # newman: config.NewConfigSingleton: APP_DSN is invalid
 
