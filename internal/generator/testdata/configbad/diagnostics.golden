@@ -2,6 +2,6 @@ newman.yaml:1:10: newman: unsupported version 2; this newman reads version 1 (NM
 newman.yaml:3:12: newman: funcs "Make*Client" must start with New, like the name of every constructor (NM601)
 newman.yaml:5:12: newman: funcs "New[Client" is not a valid pattern: use * for any text, ? for one character and [...] for a class (NM601)
 newman.yaml:6:15: newman: unknown lifetime "forever"; it is singleton, factory or scoped (NM601)
-newman.yaml:7:5: newman: a rule needs funcs: the pattern of the names of its constructors, such as "New*Client" (NM601)
-newman.yaml:8:5: newman: unknown key "scope" in a rule; the keys are funcs, packages, lifetime (NM601)
+newman.yaml:7:5: newman: a rule needs funcs, the pattern of the names of its constructors ("New*Client"), or structs, the pattern of the names of its struct types ("*Controller") (NM601)
+newman.yaml:8:5: newman: unknown key "scope" in a rule; the keys are funcs, structs, packages, lifetime (NM601)
 newman.yaml:10:15: newman: packages "a/.../b" must be an import path, a pattern such as "example.com/app/*", or a path ending in /... (NM601)

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/gucodero/newman"
+	"github.com/gucodero/newman/internal/config"
 	"github.com/gucodero/newman/internal/diag"
 )
 
@@ -68,8 +69,15 @@ func TestRefersToGenerated(t *testing.T) {
 		"undefined: app.runApp":      true,
 		"undefined: somethingElse":   false,
 		"runApp redeclared":          false,
+		// Constructors of struct modules, for the rule structs: "*Controller".
+		"undefined: NewUsersController":       true,
+		"undefined: users.NewUsersController": true,
+		"undefined: newHealthController":      true,
+		"undefined: NewUsersService":          false,
+		"undefined: newUsersController":       true, // the type usersController
+		"undefined: NewController2":           false,
 	} {
-		if got := refersToGenerated(msg); got != want {
+		if got := refersToGenerated(msg, []*config.Rule{{Structs: "*Controller"}}); got != want {
 			t.Errorf("refersToGenerated(%q) = %v, want %v", msg, got, want)
 		}
 	}

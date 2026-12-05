@@ -1,7 +1,7 @@
 main.go:10:1: newman: unknown directive //newman:nmed; did you mean //newman:named? (NM201)
 main.go:13:1: newman: invalid identifier "Bad!" in //newman:named: use a letter followed by letters, digits, '_', '-' or '.' (NM202)
 main.go:16:1: newman: "// newman:named spaced" is not a newman directive: write it with no space after //, as //newman:named spaced (NM202)
-main.go:19:1: newman: //newman:named must be in the doc comment of a function, right above it (no blank line in between) (NM203)
+main.go:19:1: newman: //newman:named must be in the doc comment of a function or a struct type, right above it (no blank line in between) (NM203)
 main.go:23:1: newman: newman directives are only allowed on constructors (New<Name>Factory, New<Name>Singleton, New<Name>Scoped, or matched by a rule of newman.yaml) and on NewmanApplication; helper is neither (NM203)
 main.go:26:1: newman: //newman:inject refers to parameter x; constructor main.NewEFactory has parameters a (NM204)
 main.go:29:1: newman: malformed "broken" in //newman:inject: use <parameter>=<name> (NM202)

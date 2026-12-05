@@ -2,27 +2,36 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/gucodero/newman/main/newman.schema.json",
   "title": "newman.yaml",
-  "description": "Configuración de newman: reglas que declaran qué otras funciones son constructores y la vida de sus módulos. Se suman a las convenciones New<Name>Singleton, New<Name>Factory y New<Name>Scoped.",
+  "description": "Configuración de newman: reglas que declaran qué otras funciones son constructores y qué structs son módulos, con la vida de sus módulos. Se suman a las convenciones New<Name>Singleton, New<Name>Factory y New<Name>Scoped.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["version"],
+  "required": [
+    "version"
+  ],
   "properties": {
     "version": {
       "description": "Versión del formato.",
       "const": 1
     },
     "rules": {
-      "description": "Una función que coincide con una regla es un constructor; si coincide con dos reglas, o con una regla y una convención, es un error.",
+      "description": "Una regla tiene funcs o structs. Una función o un tipo que coincide con dos reglas, o una función que coincide con una regla y una convención, es un error.",
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["funcs", "lifetime"],
+        "required": [
+          "lifetime"
+        ],
         "properties": {
           "funcs": {
             "description": "Patrón de path.Match para el nombre de la función, como \"New*Client\". Empieza con New, y después de New la función debe tener una mayúscula, un dígito o _.",
             "type": "string",
             "pattern": "^New"
+          },
+          "structs": {
+            "description": "Patrón de path.Match para el nombre de un tipo struct, como \"*Controller\". Su módulo es *T: newman genera el constructor New<Tipo> en newman_structs_gen.go, con un parámetro por campo; un campo con el tag newman:\"-\" no se inyecta, y uno con newman:\"<id>\" recibe el módulo con ese identificador.",
+            "type": "string",
+            "minLength": 1
           },
           "packages": {
             "description": "Limita la regla a los paquetes cuya ruta de importación coincide: una ruta, un patrón de path.Match como \"example.com/app/*\", o una ruta terminada en /... para ella y los paquetes debajo.",
@@ -31,9 +40,25 @@
           },
           "lifetime": {
             "description": "Vida de los módulos de la regla.",
-            "enum": ["singleton", "factory", "scoped"]
+            "enum": [
+              "singleton",
+              "factory",
+              "scoped"
+            ]
           }
-        }
+        },
+        "oneOf": [
+          {
+            "required": [
+              "funcs"
+            ]
+          },
+          {
+            "required": [
+              "structs"
+            ]
+          }
+        ]
       }
     }
   }

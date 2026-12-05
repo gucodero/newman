@@ -1,12 +1,14 @@
 // Package config reads newman.yaml, which adds rules to the naming
-// conventions: which other functions are constructors, and the lifetime of
-// their modules.
+// conventions: which other functions are constructors, which struct types
+// are modules, and the lifetime of their modules.
 //
 //	version: 1
 //	rules:
 //	  - funcs: "New*Client"
 //	    packages: "example.com/app/..."
 //	    lifetime: singleton
+//	  - structs: "*Controller"
+//	    lifetime: factory
 //
 // newman looks for the file in the directory where it runs and in its
 // parents, up to the one with go.mod; the first one found applies.
@@ -44,11 +46,14 @@ type File struct {
 }
 
 // Rule makes constructors of the functions whose name matches Funcs, a
-// pattern of path.Match such as "New*Client", in the packages that Packages
-// matches, if set: an import path, a pattern of path.Match, or a path ending
-// in /... for it and the packages below it.
+// pattern of path.Match such as "New*Client", or modules of the struct types
+// whose name matches Structs, such as "*Controller": a rule has one of them.
+// It applies in the packages that Packages matches, if set: an import path,
+// a pattern of path.Match, or a path ending in /... for it and the packages
+// below it.
 type Rule struct {
 	Funcs    string
+	Structs  string
 	Packages string
 	Lifetime newman.Scope
 	// Pos is where the rule is written in the file.
@@ -56,18 +61,38 @@ type Rule struct {
 }
 
 // String spells the rule as in the file, for diagnostics.
-func (r *Rule) String() string { return fmt.Sprintf("funcs: %q", r.Funcs) }
+func (r *Rule) String() string {
+	if r.Structs != "" {
+		return fmt.Sprintf("structs: %q", r.Structs)
+	}
+	return fmt.Sprintf("funcs: %q", r.Funcs)
+}
 
 // Match reports whether the rule makes a constructor of the function named
 // name in the package with import path pkg. Like the conventions, it needs
 // New and an upper-case letter, a digit or _ after it: NewsClient is not a
 // constructor.
 func (r *Rule) Match(pkg, name string) bool {
+	if r.Funcs == "" {
+		return false
+	}
 	rest, ok := strings.CutPrefix(name, "New")
 	if !ok || rest == "" || !(rest[0] >= 'A' && rest[0] <= 'Z' || rest[0] >= '0' && rest[0] <= '9' || rest[0] == '_') {
 		return false
 	}
 	if ok, _ = path.Match(r.Funcs, name); !ok {
+		return false
+	}
+	return r.Packages == "" || matchPackage(r.Packages, pkg)
+}
+
+// MatchStruct reports whether the rule makes a module of the type named name
+// in the package with import path pkg.
+func (r *Rule) MatchStruct(pkg, name string) bool {
+	if r.Structs == "" {
+		return false
+	}
+	if ok, _ := path.Match(r.Structs, name); !ok {
 		return false
 	}
 	return r.Packages == "" || matchPackage(r.Packages, pkg)
@@ -228,16 +253,26 @@ func (p *parser) mapping(n *yaml.Node, what string, keys ...string) map[string]*
 }
 
 func (p *parser) rule(n *yaml.Node) *Rule {
-	fields := p.mapping(n, "a rule", "funcs", "packages", "lifetime")
+	fields := p.mapping(n, "a rule", "funcs", "structs", "packages", "lifetime")
 	if fields == nil {
 		return nil
 	}
 	ok := true
 	r := &Rule{Pos: p.pos(n)}
-	switch f := fields["funcs"]; {
-	case f == nil:
-		p.errorf(n, "a rule needs funcs: the pattern of the names of its constructors, such as \"New*Client\"")
+	f, st := fields["funcs"], fields["structs"]
+	switch {
+	case f != nil && st != nil:
+		p.errorf(st, "a rule has funcs or structs, not both; write two rules")
 		ok = false
+	case f == nil && st == nil:
+		p.errorf(n, "a rule needs funcs, the pattern of the names of its constructors (\"New*Client\"), or structs, the pattern of the names of its struct types (\"*Controller\")")
+		ok = false
+	case st != nil:
+		if _, err := path.Match(st.Value, ""); st.Kind != yaml.ScalarNode || st.Value == "" || err != nil {
+			p.errorf(st, "structs %q is not a valid pattern: use * for any text, ? for one character and [...] for a class", st.Value)
+			ok = false
+		}
+		r.Structs = st.Value
 	case f.Kind != yaml.ScalarNode || f.Value == "":
 		p.errorf(f, "funcs must be a pattern such as \"New*Client\"")
 		ok = false

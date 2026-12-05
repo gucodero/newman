@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=../../../../newman.schema.json
+version: 1
+rules:
+  - structs: "*Controller"
+    lifetime: factory
+  - structs: "*Service"
+    lifetime: singleton
+  - structs: "*Repo"
+    packages: "github.com/gucodero/newman/internal/generator/testdata/structs/..."
+    lifetime: scoped

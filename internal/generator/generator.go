@@ -8,6 +8,8 @@ import (
 	"go/types"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"golang.org/x/tools/go/packages"
 
@@ -44,8 +46,20 @@ type Result struct {
 	Graph *depgraph.Graph
 	// Warnings are non-fatal diagnostics.
 	Warnings diag.List
+	// Files are the other files that newman writes: the constructors of the
+	// struct modules of each package, sorted by path.
+	Files []File
 
 	out *types.Package // the package that receives the generated file
+}
+
+// File is a generated file besides the one at Result.Path.
+type File struct {
+	// Path is absolute.
+	Path string
+	// Source is nil for a file that newman generated before and no longer
+	// does, which Write removes.
+	Source []byte
 }
 
 // Run analyzes the packages selected by cfg and generates the wiring code.
@@ -103,12 +117,76 @@ func Run(cfg Config) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Result{Path: path, Source: src, Graph: g, Warnings: sorted(diags), out: out.Types}, nil
+	files, err := structFiles(prog, g)
+	if err != nil {
+		return nil, err
+	}
+	return &Result{Path: path, Source: src, Graph: g, Warnings: sorted(diags), Files: files, out: out.Types}, nil
 }
 
-// Write stores the generated source at r.Path.
+// structFiles returns the constructors of the struct modules of each package,
+// and the files of the scanned packages that no longer have any.
+func structFiles(prog *analysis.Program, g *depgraph.Graph) ([]File, error) {
+	gen, err := codegen.Structs(g)
+	if err != nil {
+		return nil, err
+	}
+	var files []File
+	have := make(map[string]bool)
+	for _, f := range gen {
+		path := filepath.Join(packageDir(f.Package), analysis.StructsFilename)
+		files = append(files, File{Path: path, Source: f.Source})
+		have[path] = true
+	}
+	for _, pkg := range prog.Packages {
+		dir := packageDir(pkg)
+		if dir == "" {
+			continue
+		}
+		path := filepath.Join(dir, analysis.StructsFilename)
+		if have[path] {
+			continue
+		}
+		if src, err := os.ReadFile(path); err == nil && codegen.IsGenerated(src) {
+			files = append(files, File{Path: path})
+			have[path] = true
+		}
+	}
+	slices.SortFunc(files, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
+	return files, nil
+}
+
+// packageDir is the directory of pkg, or "" if it has no files.
+func packageDir(pkg *packages.Package) string {
+	for _, list := range [][]string{pkg.GoFiles, pkg.CompiledGoFiles, pkg.IgnoredFiles} {
+		if len(list) > 0 {
+			return filepath.Dir(list[0])
+		}
+	}
+	return ""
+}
+
+// Write stores the generated source at r.Path and the other files, and
+// removes the files that newman no longer generates.
 func (r *Result) Write() error {
-	return os.WriteFile(r.Path, r.Source, 0o644)
+	if err := os.WriteFile(r.Path, r.Source, 0o644); err != nil {
+		return err
+	}
+	for _, f := range r.Files {
+		var err error
+		if f.Source == nil {
+			err = os.Remove(f.Path)
+			if errors.Is(err, os.ErrNotExist) {
+				err = nil
+			}
+		} else {
+			err = os.WriteFile(f.Path, f.Source, 0o644)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func outputPackage(prog *analysis.Program, dir, output string, diags *diag.List) (*packages.Package, string) {

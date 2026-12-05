@@ -23,7 +23,8 @@ en `cmd/newman`. La raíz es el paquete de runtime: solo librería estándar.
 - **La salida es un contrato.** Cada fixture de
   `internal/generator/testdata` guarda lo que newman escribe para él:
   `newman_gen.go.golden`, `warnings.golden`, `program.golden` (la salida de
-  `-inspect`) y `diagnostics.golden`. Un cambio de salida tiene que ser
+  `-inspect`), `structs.golden` (los `newman_structs_gen.go` de los módulos
+  desde structs) y `diagnostics.golden`. Un cambio de salida tiene que ser
   intencional: regenera con `go test ./internal/generator -update` y revisa el
   diff entero.
 - **Diagnósticos:** cada uno se reporta con `diags.Report(diag.<Código>, ...)`.

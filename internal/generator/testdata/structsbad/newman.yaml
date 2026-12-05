@@ -1,0 +1,8 @@
+version: 1
+rules:
+  - structs: "*Service"
+    lifetime: singleton
+  - structs: "*Controller"
+    lifetime: factory
+  - structs: "Users*"
+    lifetime: factory

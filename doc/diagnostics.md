@@ -29,6 +29,10 @@ Este archivo se genera desde `internal/diag/codes.go`
 | [NM107](#nm107) | error | NewmanApplication o NewmanScope declarado en varios paquetes |
 | [NM108](#nm108) | error | Identificador reservado por el código generado |
 | [NM109](#nm109) | error | Un tipo tiene el nombre de una variable del código generado |
+| [NM110](#nm110) | error | Una regla structs coincide con un tipo que no puede ser módulo |
+| [NM111](#nm111) | error | El constructor de un struct ya está declarado |
+| [NM112](#nm112) | error | Tag newman inválido en un campo |
+| [NM113](#nm113) | error | Init con una firma inválida |
 | [NM201](#nm201) | error | Directiva desconocida |
 | [NM202](#nm202) | error | Directiva mal escrita |
 | [NM203](#nm203) | error | Directiva en un lugar que no le corresponde |
@@ -191,6 +195,57 @@ nombres queda oculto por la variable justo donde el código generado tendría
 que escribirlo, y el archivo no compilaría.
 
 Renombra el tipo.
+
+<a id="nm110"></a>
+
+## NM110: Una regla structs coincide con un tipo que no puede ser módulo
+
+Una regla `structs` de `newman.yaml` coincide con un tipo que no es un struct
+(una interfaz, un tipo básico), con un alias o con un struct genérico. El
+módulo de un struct `T` es `*T`, construido con sus campos.
+
+Ajusta el patrón de la regla, o limítala con `packages`, para que solo
+coincida con structs no genéricos.
+
+<a id="nm111"></a>
+
+## NM111: El constructor de un struct ya está declarado
+
+newman genera el constructor `New<Tipo>` de cada módulo desde struct en
+`newman_structs_gen.go`, en el paquete del tipo. Si el paquete ya declara una
+función con ese nombre, las dos chocarían.
+
+Borra la función, si es un constructor escrito a mano que newman ya
+reemplaza, o ajusta la regla para que no coincida con el tipo y deja el
+constructor como está.
+
+<a id="nm112"></a>
+
+## NM112: Tag newman inválido en un campo
+
+Todos los campos de un módulo desde struct se inyectan. El tag `newman` solo
+acepta dos formas:
+
+```go
+type UsersController struct {
+	users   *UsersService
+	db      *sql.DB  `newman:"replica"` // recibe el módulo con ese identificador
+	metrics *Metrics `newman:"-"`       // no se inyecta
+}
+```
+
+Un campo `newman.All[T]` recibe todos los módulos del tipo y no lleva
+identificador.
+
+<a id="nm113"></a>
+
+## NM113: Init con una firma inválida
+
+Si `*T` tiene un método `Init`, el constructor generado lo llama una vez
+asignados los campos, para terminar de preparar el valor. Debe ser `Init()` o
+`Init() error`; con error, el constructor devuelve `(*T, error)`.
+
+Si el método no es eso, renómbralo.
 
 <a id="nm201"></a>
 
