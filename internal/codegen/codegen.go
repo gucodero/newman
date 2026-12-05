@@ -21,8 +21,13 @@
 // module methods always end in Singleton or Factory or start with build, so
 // they cannot clash with them.
 //   - newmanContainer(): the container, for newman.Resolve[T].
+//   - (*newmanModules).close and newmanClose(), only when some singleton has a
+//     Close method: close the singletons that were built, dependents first,
+//     and empty them and the singletons that depend on them, so the next
+//     resolution builds them again instead of handing out closed values.
 //   - runApp(app): resolves the parameters of NewmanApplication by calling the
-//     typed module methods directly (no reflection) and invokes app.
+//     typed module methods directly (no reflection) and invokes app. When
+//     there is something to close, it calls close before returning.
 package codegen
 
 import (
@@ -81,8 +86,9 @@ func Generate(g *depgraph.Graph, out *types.Package) ([]byte, error) {
 	gen.writeModulesType()
 	gen.writeInstance()
 	gen.writeContainer()
+	closes := gen.writeClose()
 	if g.Application != nil {
-		gen.writeRunApp()
+		gen.writeRunApp(closes)
 	}
 	for _, m := range gen.order {
 		gen.writeModule(m)
@@ -216,7 +222,76 @@ func (gen *generator) writeContainer() {
 	gen.printf("return newmanInstance.setup()\n}\n\n")
 }
 
-func (gen *generator) writeRunApp() {
+// writeClose writes close and newmanClose if some singleton has a Close
+// method, and reports whether it did.
+func (gen *generator) writeClose() bool {
+	// reset holds the closed singletons and every singleton that depends on
+	// one, directly or not: they would keep a closed value. gen.order lists
+	// dependencies first, so one pass sees each dependency before its users.
+	// A factory is marked too, though it holds nothing, so the need to
+	// reset reaches the singletons that use it.
+	reset := make(map[*analysis.Provider]bool)
+	for _, m := range gen.order {
+		if m.p.Closer != analysis.CloseNone {
+			reset[m.p] = true
+		}
+		for _, d := range gen.g.Deps[m.p] {
+			if reset[d] {
+				reset[m.p] = true
+			}
+		}
+	}
+	if len(reset) == 0 {
+		return false
+	}
+	nm := gen.newman()
+	gen.printf("// newmanClose closes the singletons that were built and have a Close\n")
+	gen.printf("// method, dependents first. It empties them and the singletons that use\n")
+	gen.printf("// them, so the next resolution builds them again; other singletons stay.\n")
+	gen.printf("// runApp calls it before returning; call it yourself if you only use\n")
+	gen.printf("// newmanContainer. It must not run while modules are being resolved.\n")
+	gen.printf("func newmanClose() error {\nreturn newmanInstance.close()\n}\n\n")
+	gen.printf("// close implements newmanClose. Every Close runs even if another fails;\n")
+	gen.printf("// their errors are joined.\n")
+	gen.printf("func (m *newmanModules) close() error {\n")
+	gen.printf("var out []error\n")
+	for i := len(gen.order) - 1; i >= 0; i-- {
+		m := gen.order[i]
+		if m.field == "" || !reset[m.p] {
+			continue
+		}
+		if m.p.Closer == analysis.CloseNone {
+			gen.printf("m.%s.Reset()\n", m.field)
+			continue
+		}
+		cond := "p1"
+		if nillable(m.p.Type) {
+			cond += " && p0 != nil"
+		}
+		gen.printf("if p0, p1 := m.%s.Reset(); %s {\n", m.field, cond)
+		if m.p.Closer == analysis.CloseError {
+			gen.printf("if err := p0.Close(); err != nil {\n")
+			gen.printf("out = append(out, &%s.CloseError{Constructor: %q, Err: err})\n}\n", nm, m.p.Name())
+		} else {
+			gen.printf("p0.Close()\n")
+		}
+		gen.printf("}\n")
+	}
+	gen.printf("return %s.Join(out...)\n}\n\n", gen.imports.name("errors", "errors"))
+	return true
+}
+
+// nillable reports whether a value of type t can be nil, so that close skips
+// a singleton whose constructor returned nil instead of calling Close on it.
+func nillable(t types.Type) bool {
+	switch t.Underlying().(type) {
+	case *types.Pointer, *types.Interface, *types.Map, *types.Chan, *types.Signature, *types.Slice:
+		return true
+	}
+	return false
+}
+
+func (gen *generator) writeRunApp(closes bool) {
 	app := gen.g.Application
 	params := make([]string, len(app.Params))
 	args := make([]string, len(app.Params))
@@ -235,9 +310,20 @@ func (gen *generator) writeRunApp() {
 		gen.printf(" or the error returned by app")
 	}
 	gen.printf(".\n")
-	gen.printf("func runApp(app func(%s)%s) error {\n", strings.Join(params, ", "), result)
-	if len(app.Params) > 0 {
+	if closes {
+		gen.printf("// Before returning, it closes the singletons with a Close method\n")
+		gen.printf("// (see newmanClose) and adds their errors to the result.\n")
+		gen.printf("func runApp(app func(%s)%s) (err error) {\n", strings.Join(params, ", "), result)
+	} else {
+		gen.printf("func runApp(app func(%s)%s) error {\n", strings.Join(params, ", "), result)
+	}
+	if len(app.Params) > 0 || closes {
 		gen.printf("m := &newmanInstance\n")
+	}
+	if closes {
+		gen.printf("defer func() {\n")
+		gen.printf("if p0 := m.close(); p0 != nil {\nerr = %s.Join(err, p0)\n}\n", gen.imports.name("errors", "errors"))
+		gen.printf("}()\n")
 	}
 	for i, dep := range gen.g.AppDeps {
 		if app.Deferred[i] {

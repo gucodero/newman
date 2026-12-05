@@ -85,11 +85,39 @@ func TestWritesFileAndWarnings(t *testing.T) {
 			t.Errorf("stderr misses %q:\n%s", want, stderr.String())
 		}
 	}
+
+	// -check: up to date, then out of date and missing, never writing.
+	checkRun := func(wantCode int, wantMsg string) {
+		t.Helper()
+		stderr.Reset()
+		if code := run([]string{"-check"}, &stdout, &stderr); code != wantCode || !strings.Contains(stderr.String(), wantMsg) {
+			t.Errorf("-check: exit code %d, stderr:\n%s\nwant %d and %q", code, stderr.String(), wantCode, wantMsg)
+		}
+	}
+	checkRun(0, "newman: newman_gen.go is up to date (2 modules)")
+	generated, err := os.ReadFile("newman_gen.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale := append(generated, "\n// edited by hand\n"...)
+	if err := os.WriteFile("newman_gen.go", stale, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	checkRun(1, "newman: newman_gen.go is out of date; run go generate")
+	if got, _ := os.ReadFile("newman_gen.go"); !bytes.Equal(got, stale) {
+		t.Error("-check must not write the file")
+	}
+	if err := os.Remove("newman_gen.go"); err != nil {
+		t.Fatal(err)
+	}
+	checkRun(1, "newman: newman_gen.go does not exist; run go generate")
 }
 
 func TestBadFlag(t *testing.T) {
-	var stdout, stderr bytes.Buffer
-	if code := run([]string{"-nope"}, &stdout, &stderr); code != 2 {
-		t.Fatalf("exit code %d, want 2", code)
+	for _, args := range [][]string{{"-nope"}, {"-check", "-dry-run"}} {
+		var stdout, stderr bytes.Buffer
+		if code := run(args, &stdout, &stderr); code != 2 {
+			t.Errorf("%v: exit code %d, want 2", args, code)
+		}
 	}
 }

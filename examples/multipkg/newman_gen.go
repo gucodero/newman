@@ -5,6 +5,7 @@
 package main
 
 import (
+	"errors"
 	http2 "net/http"
 	"sync"
 
@@ -66,11 +67,39 @@ func newmanContainer() *newman.Container {
 	return newmanInstance.setup()
 }
 
+// newmanClose closes the singletons that were built and have a Close
+// method, dependents first. It empties them and the singletons that use
+// them, so the next resolution builds them again; other singletons stay.
+// runApp calls it before returning; call it yourself if you only use
+// newmanContainer. It must not run while modules are being resolved.
+func newmanClose() error {
+	return newmanInstance.close()
+}
+
+// close implements newmanClose. Every Close runs even if another fails;
+// their errors are joined.
+func (m *newmanModules) close() error {
+	var out []error
+	if p0, p1 := m.serverSingletonLazy.Reset(); p1 && p0 != nil {
+		if err := p0.Close(); err != nil {
+			out = append(out, &newman.CloseError{Constructor: "http.NewServerSingleton", Err: err})
+		}
+	}
+	return errors.Join(out...)
+}
+
 // runApp resolves the parameters of NewmanApplication without reflection and
 // calls app with them. Singletons are built lazily on first use. It
 // returns the first construction error or the error returned by app.
-func runApp(app func(*http2.Server, *service.Report) error) error {
+// Before returning, it closes the singletons with a Close method
+// (see newmanClose) and adds their errors to the result.
+func runApp(app func(*http2.Server, *service.Report) error) (err error) {
 	m := &newmanInstance
+	defer func() {
+		if p0 := m.close(); p0 != nil {
+			err = errors.Join(err, p0)
+		}
+	}()
 	p0, err := m.serverSingleton()
 	if err != nil {
 		return err

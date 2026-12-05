@@ -45,6 +45,7 @@ func main() {
 - [Providers: resolver cuando se necesita](#providers-resolver-cuando-se-necesita)
 - [Varias instancias del mismo tipo](#varias-instancias-del-mismo-tipo)
 - [Entry point: NewmanApplication y runApp](#entry-point-newmanapplication-y-runapp)
+- [Cierre de singletons](#cierre-de-singletons)
 - [Errores detectados en generación](#errores-detectados-en-generación)
 - [Errores en tiempo de ejecución](#errores-en-tiempo-de-ejecución)
 - [CLI](#cli)
@@ -331,6 +332,45 @@ err := runApp(func(srv *http.Server, r *service.Report) error {
 })
 ```
 
+Antes de devolver, `runApp` [cierra los singletons](#cierre-de-singletons) que
+tengan un método `Close`.
+
+## Cierre de singletons
+
+Si el tipo de un singleton tiene `Close() error` (como `io.Closer`) o `Close()`,
+newman lo cierra por ti cuando `runApp` termina, aunque haya fallado una
+construcción o tu función haya devuelto un error:
+
+```go
+func NewDBSingleton(cfg *Config) (*sql.DB, error)       // *sql.DB tiene Close() error
+func NewServerSingleton(h *Handler) *http.Server        // *http.Server también
+
+func NewmanApplication(srv *http.Server) error {
+	return srv.ListenAndServe() // sin defer db.Close() ni srv.Close()
+}
+```
+
+- **Orden inverso de dependencias**: primero el servidor, después la base de
+  datos que usa.
+- **Solo lo que se construyó**: un singleton que nadie pidió no se construye
+  para cerrarlo.
+- **Los errores no se pierden**: cada `Close` corre aunque otro falle, y sus
+  errores se suman al resultado de `runApp` con `errors.Join`, envueltos en
+  `*newman.CloseError`, que dice qué constructor creó el valor.
+- **Después del cierre** se vacían los singletons cerrados y los que dependen
+  de ellos, para que nadie reciba un valor cerrado: la siguiente resolución
+  (por ejemplo, otro `runApp` en un test) los construye de nuevo. Los demás
+  singletons siguen en caché.
+- **Las factories no se cierran**: cada valor es de quien lo recibe.
+- Si un tipo tiene un `Close` con otra firma (`Close(ctx)`, `Close() int`),
+  newman no lo llama.
+
+Si solo usas el container, llama tú a `newmanClose()` (generado) al terminar.
+No debe correr mientras se resuelven módulos.
+
+Si ya cerrabas a mano en `NewmanApplication`, quita ese cierre: un segundo
+`Close` puede devolver error según el tipo (`*os.File`, por ejemplo).
+
 ## Errores detectados en generación
 
 Todos los errores se acumulan (no sólo el primero), se ordenan por posición y
@@ -379,7 +419,7 @@ main.go:20:6: newman: NewmanApplication must return nothing or error; it returns
 
 Otros: constructores o tipos no exportados de otros paquetes, constructores en
 otro paquete `main`, más de un `NewmanApplication`, identificadores reservados
-(`runApp`, `newmanContainer`, `newmanModules`, `newmanInstance`) declarados por
+(`runApp`, `newmanContainer`, `newmanClose`, `newmanModules`, `newmanInstance`) declarados por
 el usuario, y cualquier error de compilación propio del código analizado.
 
 ## Errores en tiempo de ejecución
@@ -399,6 +439,10 @@ if err := runApp(NewmanApplication); err != nil {
 `errors.Is(err, causaOriginal)` también funciona porque `BuildError`
 implementa `Unwrap`.
 
+Los errores de `Close` al terminar `runApp` llegan igual, como
+`*newman.CloseError{Constructor, Err}` (ver
+[Cierre de singletons](#cierre-de-singletons)).
+
 ## CLI
 
 ```
@@ -408,6 +452,15 @@ newman [flags] [packages]
   -tags list  build tags adicionales, separados por comas
   -dot file   escribe además el grafo en formato Graphviz DOT
   -dry-run    imprime el código generado en stdout en lugar de escribirlo
+  -check      no escribe nada; termina con código 1 si newman_gen.go falta o
+              no coincide con lo que newman generaría (para CI)
+```
+
+En CI, `go run github.com/gucodero/newman/cmd/newman -check ./...` detecta un
+`newman_gen.go` que alguien olvidó regenerar:
+
+```
+newman: newman_gen.go is out of date; run go generate
 ```
 
 - `packages` son patrones de `go list` (`./...`, `./cmd/api`, ...); por defecto `.`.
@@ -584,7 +637,8 @@ db, err := newman.Resolve[Database](c)
 | `RegisterFactoryNamed[T](c, id, fn)` / `RegisterSingletonNamed[T](c, id, fn)` / `BindNamed[T](c, id, scope, fn)` | Igual, para una instancia con identificador |
 | `ResolveNamed[T](c, id)` / `MustResolveNamed[T](c, id)` | Resuelve una instancia con identificador |
 | `HasNamed[T](c, id)` / `ScopeOfNamed[T](c, id)` / `Names[T](c)` | Introspección de las instancias con identificador |
-| `Lazy[T]` | Holder lazy thread-safe que no cachea errores |
+| `Lazy[T]` | Holder lazy thread-safe que no cachea errores; `Reset` lo vacía (lo usa el cierre generado) |
+| `BuildError` / `CloseError` | Error de un constructor o de un `Close`, con el constructor que lo causó |
 
 Registrar dos veces la instancia por defecto de un tipo, o dos veces el mismo
 identificador de un tipo, provoca `panic`.
@@ -599,8 +653,8 @@ identificador de un tipo, provoca `panic`.
   identificadores (`//newman:named`) o tipos distintos (`type DSN string`).
 - Sin constructores genéricos ni variádicos.
 - Un constructor no puede devolver un `newman.Provider[T]`.
-- No hay funciones de limpieza (`Close`) gestionadas por newman: ciérralas tú
-  en `NewmanApplication`.
+- newman solo llama a `Close() error` o `Close()` de los singletons, sin
+  argumentos ni `context.Context`; un cierre con otra forma lo haces tú.
 - `runApp` y `newmanContainer` son no exportados y viven en el paquete de
   `NewmanApplication` (normalmente `main`). Los otros paquetes reciben sus
   dependencias, o un `newman.Provider`, como parámetros del constructor; si
@@ -608,12 +662,13 @@ identificador de un tipo, provoca `panic`.
 - Si una construcción entra en pánico, el pánico se propaga; un singleton que
   entra en pánico se reintenta en la siguiente resolución.
 - Reservado: el build tag `newmangen` y los identificadores `runApp`,
-  `newmanContainer`, `newmanModules` y `newmanInstance` en el paquete de salida.
+  `newmanContainer`, `newmanClose`, `newmanModules` y `newmanInstance` en el
+  paquete de salida.
 
 ## Arquitectura
 
 ```
-newman/                 runtime (sólo stdlib): Container, Lazy[T], Bind, Resolve[T], BuildError
+newman/                 runtime (sólo stdlib): Container, Lazy[T], Bind, Resolve[T], Provider[T], BuildError, CloseError
 cmd/newman/             CLI usada desde //go:generate
 internal/analysis/      paso 1: go/packages + go/types → constructores y NewmanApplication
 internal/depgraph/      paso 2: DAG con github.com/dominikbraun/graph (PreventCycles,

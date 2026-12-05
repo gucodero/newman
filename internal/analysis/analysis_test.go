@@ -3,7 +3,9 @@ package analysis
 import (
 	"fmt"
 	"go/ast"
+	"go/parser"
 	"go/token"
+	"go/types"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -261,6 +263,40 @@ func TestParseDirectivesEdgeCases(t *testing.T) {
 		}
 		if !strings.Contains(diags.Error(), want) {
 			t.Errorf("%q: diagnostics %q do not contain %q", src, diags.Error(), want)
+		}
+	}
+}
+
+func TestCloserOf(t *testing.T) {
+	src := `package p
+type Err struct{}
+func (Err) Close() error { return nil }
+type Void struct{}
+func (*Void) Close() {}
+type Variadic struct{}
+func (Variadic) Close(...int) {}
+type Two struct{}
+func (Two) Close() (int, error) { return 0, nil }
+type Field struct{ Close func() error }
+type Unexported struct{}
+func (Unexported) close() error { return nil }
+type I interface{ Close() error }
+`
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "p.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := new(types.Config).Check("p", fset, []*ast.File{f}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]Closer{
+		"Err": CloseError, "Void": CloseVoid, "Variadic": CloseNone, "Two": CloseNone,
+		"Field": CloseNone, "Unexported": CloseNone, "I": CloseError,
+	} {
+		if got := closerOf(pkg.Scope().Lookup(name).Type()); got != want {
+			t.Errorf("closerOf(%s) = %d, want %d", name, got, want)
 		}
 	}
 }

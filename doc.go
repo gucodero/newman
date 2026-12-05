@@ -58,6 +58,13 @@
 //
 // When the name is only known at run time, resolve it with [ResolveNamed].
 //
+// # Closing
+//
+// When runApp returns, generated code closes the singletons that were built
+// and whose type has Close() error or Close(), dependents first, and joins
+// their errors, as [*CloseError], to runApp's result. Code that only uses the
+// container calls the generated newmanClose instead.
+//
 // # Generating
 //
 // Add a go:generate directive to the package that declares NewmanApplication:

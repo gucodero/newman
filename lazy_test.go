@@ -126,3 +126,24 @@ func TestLazyWaitersShareFailure(t *testing.T) {
 		t.Error("Built() = false after a successful build")
 	}
 }
+
+func TestLazyReset(t *testing.T) {
+	var l newman.Lazy[int]
+	if _, ok := l.Reset(); ok {
+		t.Fatal("Reset of an empty Lazy must report false")
+	}
+	builds := 0
+	build := func() (int, error) { builds++; return builds, nil }
+	if v, _ := l.Get(build); v != 1 {
+		t.Fatalf("Get = %d, want 1", v)
+	}
+	if v, ok := l.Reset(); !ok || v != 1 {
+		t.Fatalf("Reset = %d, %v; want 1, true", v, ok)
+	}
+	if l.Built() {
+		t.Fatal("Built must be false after Reset")
+	}
+	if v, _ := l.Get(build); v != 2 {
+		t.Fatalf("Get after Reset = %d, want a new value 2", v)
+	}
+}

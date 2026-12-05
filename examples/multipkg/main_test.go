@@ -100,3 +100,28 @@ func TestApplicationErrorIsReturned(t *testing.T) {
 		t.Fatalf("err = %v, want %v", err, want)
 	}
 }
+
+// TestRunAppClosesServer checks that runApp closes the *http.Server singleton,
+// which has Close() error, and that the next runApp builds a new one while
+// the database, which has no Close, stays the same.
+func TestRunAppClosesServer(t *testing.T) {
+	var first *nethttp.Server
+	if err := runApp(func(srv *nethttp.Server, _ *service.Report) error { first = srv; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	// A closed server refuses to serve, without opening a port.
+	if err := first.ListenAndServe(); !errors.Is(err, nethttp.ErrServerClosed) {
+		t.Errorf("ListenAndServe after runApp = %v, want http.ErrServerClosed", err)
+	}
+	connections := database.Connections()
+	var second *nethttp.Server
+	if err := runApp(func(srv *nethttp.Server, _ *service.Report) error { second = srv; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if first == second {
+		t.Error("runApp must build a new server after closing the previous one")
+	}
+	if database.Connections() != connections {
+		t.Error("the database has no Close: it must stay built")
+	}
+}

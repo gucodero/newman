@@ -156,6 +156,18 @@ func TestBuildError(t *testing.T) {
 	}
 }
 
+func TestCloseError(t *testing.T) {
+	cause := errors.New("boom")
+	var err error = &newman.CloseError{Constructor: "db.NewDBSingleton", Err: cause}
+	var ce *newman.CloseError
+	if !errors.Is(err, cause) || !errors.As(err, &ce) || ce.Constructor != "db.NewDBSingleton" {
+		t.Error("CloseError does not unwrap")
+	}
+	if err.Error() != "newman: closing db.NewDBSingleton: boom" {
+		t.Errorf("Error() = %q", err)
+	}
+}
+
 func TestScopeString(t *testing.T) {
 	for s, want := range map[newman.Scope]string{
 		newman.ScopeFactory: "factory", newman.ScopeSingleton: "singleton", 0: "unknown",

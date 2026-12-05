@@ -112,3 +112,38 @@ func TestProviderArguments(t *testing.T) {
 		t.Errorf("a provider must not resolve its module when injected:\n%s", src)
 	}
 }
+
+// TestClose checks the generated close: dependents first, both kinds of
+// Close, a nil check only for types that can be nil, resets of the
+// singletons that keep a closed value, and nothing generated without closers.
+func TestClose(t *testing.T) {
+	src := string(generate(t, "closers"))
+	start := strings.Index(src, "func (m *newmanModules) close() error {")
+	if start < 0 {
+		t.Fatalf("no close method:\n%s", src)
+	}
+	body := src[start : start+strings.Index(src[start:], "\n}\n")]
+	order := []string{"cacheSingletonLazy.Reset(); p1 {", "repoSingletonLazy.Reset(); p1 && p0 != nil {",
+		"usersSingletonLazy.Reset()", "workerSingletonLazy.Reset()", "dbSingletonLazy.Reset(); p1 && p0 != nil {"}
+	last := -1
+	for _, want := range order {
+		i := strings.Index(body, want)
+		if i <= last {
+			t.Fatalf("close misses %q or has it out of order:\n%s", want, body)
+		}
+		last = i
+	}
+	for _, unwanted := range []string{"config", "odd", "counter", "session"} {
+		if strings.Contains(body, unwanted) {
+			t.Errorf("close must not touch %s:\n%s", unwanted, body)
+		}
+	}
+	for _, want := range []string{"func newmanClose() error {", "(err error) {\n\tm := &newmanInstance\n\tdefer func() {"} {
+		if !strings.Contains(src, want) {
+			t.Errorf("generated code misses %q", want)
+		}
+	}
+	if ok := string(generate(t, "ok")); strings.Contains(ok, "newmanClose") || strings.Contains(ok, `"errors"`) {
+		t.Errorf("without closers nothing must be generated:\n%s", ok)
+	}
+}
