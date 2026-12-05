@@ -1,0 +1,220 @@
+{
+  "package": "github.com/gucodero/newman/gen/testdata/auto",
+  "application": {
+    "func": "github.com/gucodero/newman/gen/testdata/auto.NewmanApplication",
+    "file": "main.go",
+    "line": 57,
+    "column": 6,
+    "params": [
+      {
+        "param": "users",
+        "module": 3,
+        "via": "value"
+      }
+    ]
+  },
+  "scope": {
+    "func": "github.com/gucodero/newman/gen/testdata/auto.NewmanScope",
+    "file": "main.go",
+    "line": 55,
+    "column": 6,
+    "params": [
+      {
+        "param": "ctx",
+        "module": 2,
+        "via": "value"
+      }
+    ]
+  },
+  "modules": [
+    {
+      "id": 0,
+      "type": "*github.com/gucodero/newman/gen/testdata/auto.ConfigService",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "auto": true,
+      "inScope": false,
+      "func": "github.com/gucodero/newman/gen/testdata/auto.NewConfigService",
+      "struct": "github.com/gucodero/newman/gen/testdata/auto.ConfigService",
+      "file": "main.go",
+      "line": 12,
+      "column": 6,
+      "dependencies": [],
+      "method": "configService",
+      "replacer": "ConfigService"
+    },
+    {
+      "id": 1,
+      "type": "*github.com/gucodero/newman/gen/testdata/auto.HTTPClient",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "auto": true,
+      "inScope": false,
+      "func": "github.com/gucodero/newman/gen/testdata/auto.NewHTTPClient",
+      "file": "main.go",
+      "line": 17,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "cfg",
+          "module": 0,
+          "via": "value"
+        }
+      ],
+      "method": "httpClient",
+      "replacer": "HTTPClient"
+    },
+    {
+      "id": 2,
+      "type": "context.Context",
+      "kind": "input",
+      "lifetime": "scoped",
+      "inScope": true,
+      "func": "github.com/gucodero/newman/gen/testdata/auto.NewmanScope",
+      "file": "main.go",
+      "line": 55,
+      "column": 18,
+      "dependencies": [],
+      "field": "ctx"
+    },
+    {
+      "id": 3,
+      "type": "*github.com/gucodero/newman/gen/testdata/auto.UsersService",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "auto": true,
+      "inScope": false,
+      "func": "github.com/gucodero/newman/gen/testdata/auto.NewUsersService",
+      "struct": "github.com/gucodero/newman/gen/testdata/auto.UsersService",
+      "file": "main.go",
+      "line": 20,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "cfg",
+          "module": 0,
+          "via": "value"
+        },
+        {
+          "param": "client",
+          "module": 1,
+          "via": "value"
+        }
+      ],
+      "method": "usersService",
+      "replacer": "UsersService"
+    },
+    {
+      "id": 4,
+      "type": "*github.com/gucodero/newman/gen/testdata/auto.RequestService",
+      "kind": "constructor",
+      "lifetime": "scoped",
+      "auto": true,
+      "inScope": true,
+      "closes": true,
+      "func": "github.com/gucodero/newman/gen/testdata/auto.NewRequestService",
+      "struct": "github.com/gucodero/newman/gen/testdata/auto.RequestService",
+      "file": "main.go",
+      "line": 27,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "ctx",
+          "module": 2,
+          "via": "value"
+        }
+      ],
+      "method": "requestService",
+      "replacer": "RequestService"
+    },
+    {
+      "id": 5,
+      "type": "*github.com/gucodero/newman/gen/testdata/auto.UsersController",
+      "kind": "constructor",
+      "lifetime": "scoped",
+      "auto": true,
+      "inScope": true,
+      "func": "github.com/gucodero/newman/gen/testdata/auto.NewUsersController",
+      "struct": "github.com/gucodero/newman/gen/testdata/auto.UsersController",
+      "file": "main.go",
+      "line": 37,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "users",
+          "module": 3,
+          "via": "value"
+        },
+        {
+          "param": "req",
+          "module": 4,
+          "via": "value"
+        }
+      ],
+      "method": "usersController",
+      "replacer": "UsersController"
+    },
+    {
+      "id": 6,
+      "type": "github.com/gucodero/newman/gen/testdata/auto.Handler",
+      "kind": "bound",
+      "lifetime": "scoped",
+      "auto": true,
+      "inScope": true,
+      "func": "github.com/gucodero/newman/gen/testdata/auto.NewUsersController",
+      "file": "main.go",
+      "line": 36,
+      "column": 1,
+      "dependencies": [
+        {
+          "module": 5,
+          "via": "value"
+        }
+      ],
+      "method": "usersControllerAsHandler",
+      "replacer": "UsersControllerAsHandler"
+    },
+    {
+      "id": 7,
+      "type": "*github.com/gucodero/newman/gen/testdata/auto.ReportController",
+      "kind": "constructor",
+      "lifetime": "scoped",
+      "auto": true,
+      "inScope": true,
+      "func": "github.com/gucodero/newman/gen/testdata/auto.NewReportController",
+      "struct": "github.com/gucodero/newman/gen/testdata/auto.ReportController",
+      "file": "main.go",
+      "line": 45,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "reqs",
+          "module": 4,
+          "via": "provider"
+        }
+      ],
+      "method": "reportController",
+      "replacer": "ReportController"
+    },
+    {
+      "id": 8,
+      "type": "*github.com/gucodero/newman/gen/testdata/auto.Counter",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": true,
+      "func": "github.com/gucodero/newman/gen/testdata/auto.NewCounterFactory",
+      "file": "main.go",
+      "line": 53,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "h",
+          "module": 6,
+          "via": "value"
+        }
+      ],
+      "method": "counterFactory",
+      "replacer": "CounterFactory"
+    }
+  ]
+}

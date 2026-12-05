@@ -1,0 +1,139 @@
+{
+  "package": "github.com/gucodero/newman/gen/testdata/args",
+  "application": {
+    "func": "github.com/gucodero/newman/gen/testdata/args.NewmanApplication",
+    "file": "main.go",
+    "line": 67,
+    "column": 6,
+    "params": [
+      {
+        "param": "h",
+        "module": 4,
+        "via": "value"
+      },
+      {
+        "param": "report",
+        "module": 2,
+        "via": "provider"
+      }
+    ]
+  },
+  "modules": [
+    {
+      "id": 0,
+      "type": "*github.com/gucodero/newman/gen/testdata/args.DB",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/gen/testdata/args.NewDBSingleton",
+      "file": "main.go",
+      "line": 17,
+      "column": 6,
+      "dependencies": [],
+      "method": "dbSingleton",
+      "replacer": "DBSingleton"
+    },
+    {
+      "id": 1,
+      "type": "*github.com/gucodero/newman/gen/testdata/args.Clock",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/gen/testdata/args.NewClockFactory",
+      "file": "main.go",
+      "line": 27,
+      "column": 6,
+      "dependencies": [],
+      "method": "clockFactory",
+      "replacer": "ClockFactory"
+    },
+    {
+      "id": 2,
+      "type": "*github.com/gucodero/newman/gen/testdata/args.Report",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/gen/testdata/args.NewReportFactory",
+      "file": "main.go",
+      "line": 38,
+      "column": 6,
+      "args": [
+        "github.com/gucodero/newman/gen/testdata/args.UserID",
+        "github.com/gucodero/newman/gen/testdata/args.Region"
+      ],
+      "dependencies": [
+        {
+          "param": "db",
+          "module": 0,
+          "via": "value"
+        },
+        {
+          "param": "user",
+          "module": null,
+          "via": "argument"
+        },
+        {
+          "param": "clock",
+          "module": 1,
+          "via": "value"
+        },
+        {
+          "param": "region",
+          "module": null,
+          "via": "argument"
+        }
+      ],
+      "method": "reportFactory",
+      "replacer": "ReportFactory"
+    },
+    {
+      "id": 3,
+      "type": "github.com/gucodero/newman/gen/testdata/args.Greeting",
+      "name": "formal",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/gen/testdata/args.NewFormalGreetingFactory",
+      "file": "main.go",
+      "line": 54,
+      "column": 6,
+      "args": [
+        "string"
+      ],
+      "dependencies": [
+        {
+          "param": "name",
+          "module": null,
+          "via": "argument"
+        }
+      ],
+      "method": "formalGreetingFactory",
+      "replacer": "FormalGreetingFactory"
+    },
+    {
+      "id": 4,
+      "type": "*github.com/gucodero/newman/gen/testdata/args.Handler",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/gen/testdata/args.NewHandlerSingleton",
+      "file": "main.go",
+      "line": 63,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "report",
+          "module": 2,
+          "via": "provider"
+        },
+        {
+          "param": "greet",
+          "module": 3,
+          "via": "provider"
+        }
+      ],
+      "method": "handlerSingleton",
+      "replacer": "HandlerSingleton"
+    }
+  ]
+}

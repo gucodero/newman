@@ -138,8 +138,8 @@ alguno tiene errores de compilación, un import que no existe o un patrón que
 no coincide con ningún directorio. El mensaje es el del compilador.
 
 Corrígelo como harías con ` + "`go build`" + `. El archivo generado por newman no
-participa: se excluye con el build tag ` + "`newmangen`" + `, así que un
-` + "`newman_gen.go`" + ` desactualizado no causa este error.`},
+participa: newman lo deja fuera mientras analiza, así que un ` + "`newman_gen.go`" + `
+desactualizado no causa este error.`},
 
 	{NoPackages, Error, "Ningún paquete coincide con los patrones", `
 Los patrones (por ejemplo ` + "`./...`" + `) no encontraron paquetes de Go.
@@ -147,9 +147,9 @@ Los patrones (por ejemplo ` + "`./...`" + `) no encontraron paquetes de Go.
 Ejecuta newman desde el directorio del módulo, o revisa los patrones y los
 build tags que pasas con ` + "`-tags`" + `.`},
 
-	{NoApplication, Error, "No hay NewmanApplication", `
+	{NoApplication, Error, "No hay NewmanApplication ni NewmanScope", `
 newman escribe el archivo generado junto a ` + "`NewmanApplication`" + `, el entry point
-de la aplicación, y no encontró ninguno.
+de la aplicación, o si no hay, junto a ` + "`NewmanScope`" + `, y no encontró ninguno.
 
 Declara ` + "`func NewmanApplication(...)`" + ` en el paquete main, o pasa ` + "`-out`" + ` para
 elegir el paquete que recibe el archivo, por ejemplo en una librería sin entry
@@ -305,13 +305,11 @@ scoped no tienen un único valor que construir.
 
 Quita la directiva, o convierte el constructor en ` + "`New<Name>Singleton`" + `.`},
 
-	{EagerWithoutApp, Warning, "//newman:eager sin NewmanApplication", `
-Los singletons eager los construye ` + "`runApp`" + `, que solo existe si hay un
-` + "`NewmanApplication`" + `. Con ` + "`-out`" + ` y sin entry point, nadie los construye al
-arrancar.
-
-Declara ` + "`NewmanApplication`" + `, o construye esos singletons tú al arrancar y quita
-la directiva.`},
+	{EagerWithoutApp, Warning, "//newman:eager sin NewmanApplication (ya no se informa)", `
+Hasta v0.5, sin ` + "`NewmanApplication`" + ` nadie construía los singletons eager al
+arrancar. Desde v0.6.0 el archivo generado declara ` + "`newmanStart`" + `, que los
+construye, para que lo llame el entry point del programa: newman ya no informa
+este código, que queda reservado.`},
 
 	{BadArg, Error, "//newman:arg mal usado", `
 ` + "`//newman:arg`" + ` marca los parámetros que una factory recibe en cada llamada en

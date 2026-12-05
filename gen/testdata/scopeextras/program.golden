@@ -1,0 +1,197 @@
+{
+  "package": "github.com/gucodero/newman/gen/testdata/scopeextras",
+  "application": {
+    "func": "github.com/gucodero/newman/gen/testdata/scopeextras.NewmanApplication",
+    "file": "main.go",
+    "line": 57,
+    "column": 6,
+    "params": []
+  },
+  "scope": {
+    "func": "github.com/gucodero/newman/gen/testdata/scopeextras.NewmanScope",
+    "file": "main.go",
+    "line": 14,
+    "column": 6,
+    "params": [
+      {
+        "param": "id",
+        "module": 0,
+        "via": "value"
+      }
+    ]
+  },
+  "modules": [
+    {
+      "id": 0,
+      "type": "github.com/gucodero/newman/gen/testdata/scopeextras.RequestID",
+      "kind": "input",
+      "lifetime": "scoped",
+      "inScope": true,
+      "func": "github.com/gucodero/newman/gen/testdata/scopeextras.NewmanScope",
+      "file": "main.go",
+      "line": 14,
+      "column": 18,
+      "dependencies": [],
+      "field": "id"
+    },
+    {
+      "id": 1,
+      "type": "*github.com/gucodero/newman/gen/testdata/scopeextras.Tx",
+      "kind": "constructor",
+      "lifetime": "scoped",
+      "inScope": true,
+      "func": "github.com/gucodero/newman/gen/testdata/scopeextras.NewTxScoped",
+      "file": "main.go",
+      "line": 25,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "id",
+          "module": 0,
+          "via": "value"
+        }
+      ],
+      "method": "txScoped",
+      "replacer": "TxScoped"
+    },
+    {
+      "id": 2,
+      "type": "github.com/gucodero/newman/gen/testdata/scopeextras.Audit",
+      "name": "audit",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": true,
+      "func": "github.com/gucodero/newman/gen/testdata/scopeextras.NewAuditFactory",
+      "file": "main.go",
+      "line": 35,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "tx",
+          "module": 1,
+          "via": "value"
+        }
+      ],
+      "method": "auditFactory",
+      "replacer": "AuditFactory"
+    },
+    {
+      "id": 3,
+      "type": "github.com/gucodero/newman/gen/testdata/scopeextras.Step",
+      "kind": "bound",
+      "lifetime": "scoped",
+      "inScope": true,
+      "func": "github.com/gucodero/newman/gen/testdata/scopeextras.NewTxScoped",
+      "file": "main.go",
+      "line": 24,
+      "column": 1,
+      "dependencies": [
+        {
+          "module": 1,
+          "via": "value"
+        }
+      ],
+      "method": "txScopedAsStep",
+      "replacer": "TxScopedAsStep"
+    },
+    {
+      "id": 4,
+      "type": "github.com/gucodero/newman/gen/testdata/scopeextras.Step",
+      "name": "audit",
+      "kind": "bound",
+      "lifetime": "factory",
+      "inScope": true,
+      "func": "github.com/gucodero/newman/gen/testdata/scopeextras.NewAuditFactory",
+      "file": "main.go",
+      "line": 34,
+      "column": 1,
+      "dependencies": [
+        {
+          "module": 2,
+          "via": "value"
+        }
+      ],
+      "method": "auditFactoryAsStep",
+      "replacer": "AuditFactoryAsStep"
+    },
+    {
+      "id": 5,
+      "type": "github.com/gucodero/newman.All[github.com/gucodero/newman/gen/testdata/scopeextras.Step]",
+      "kind": "collection",
+      "lifetime": "factory",
+      "inScope": true,
+      "file": "main.go",
+      "line": 53,
+      "column": 24,
+      "dependencies": [
+        {
+          "module": 3,
+          "via": "value"
+        },
+        {
+          "module": 4,
+          "via": "value"
+        }
+      ],
+      "method": "allStep"
+    },
+    {
+      "id": 6,
+      "type": "*github.com/gucodero/newman/gen/testdata/scopeextras.Report",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": true,
+      "func": "github.com/gucodero/newman/gen/testdata/scopeextras.NewReportFactory",
+      "file": "main.go",
+      "line": 45,
+      "column": 6,
+      "args": [
+        "int"
+      ],
+      "dependencies": [
+        {
+          "param": "tx",
+          "module": 1,
+          "via": "value"
+        },
+        {
+          "param": "page",
+          "module": null,
+          "via": "argument"
+        }
+      ],
+      "method": "reportFactory",
+      "replacer": "ReportFactory"
+    },
+    {
+      "id": 7,
+      "type": "*github.com/gucodero/newman/gen/testdata/scopeextras.Handler",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": true,
+      "func": "github.com/gucodero/newman/gen/testdata/scopeextras.NewHandlerFactory",
+      "file": "main.go",
+      "line": 53,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "steps",
+          "module": 5,
+          "via": "value"
+        },
+        {
+          "param": "report",
+          "module": 6,
+          "via": "provider"
+        },
+        {
+          "param": "step",
+          "module": 3,
+          "via": "value"
+        }
+      ],
+      "method": "handlerFactory",
+      "replacer": "HandlerFactory"
+    }
+  ]
+}

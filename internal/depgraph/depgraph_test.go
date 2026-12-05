@@ -15,7 +15,7 @@ import (
 
 func load(t *testing.T, name string) *analysis.Program {
 	t.Helper()
-	dir := filepath.Join("..", "generator", "testdata", name)
+	dir := filepath.Join("..", "..", "gen", "testdata", name)
 	conf, diags, err := config.Load(dir)
 	if err != nil || diags.HasErrors() {
 		t.Fatalf("config.Load(%s): %v\n%s", name, err, diags)

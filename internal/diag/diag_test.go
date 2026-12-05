@@ -137,8 +137,10 @@ func TestEveryCodeIsTested(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Retired codes stay documented, but nothing reports them.
+	retired := map[Code]bool{EagerWithoutApp: true}
 	for _, i := range Codes() {
-		if !tested[i.Code] {
+		if !tested[i.Code] && !retired[i.Code] {
 			t.Errorf("%s (%s): no test produces it", i.Code, i.Title)
 		}
 	}

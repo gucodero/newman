@@ -1,0 +1,2 @@
+store/internal/pg/pg.go:8:6: newman: constructor pg.NewConnSingleton is declared in internal package github.com/gucodero/newman/gen/testdata/internalpkg/store/internal/pg, which package github.com/gucodero/newman/gen/testdata/internalpkg cannot import (NM305)
+store/store.go:8:6: newman: constructor store.NewPoolSingleton returns *pg.Pool, which uses pg.Pool, of internal package github.com/gucodero/newman/gen/testdata/internalpkg/store/internal/pg, which package github.com/gucodero/newman/gen/testdata/internalpkg cannot import (NM303)

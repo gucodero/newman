@@ -1,0 +1,72 @@
+{
+  "package": "github.com/gucodero/newman/gen/testdata/configrules",
+  "application": {
+    "func": "github.com/gucodero/newman/gen/testdata/configrules.NewmanApplication",
+    "file": "main.go",
+    "line": 23,
+    "column": 6,
+    "params": [
+      {
+        "param": "h",
+        "module": 2,
+        "via": "value"
+      }
+    ]
+  },
+  "modules": [
+    {
+      "id": 0,
+      "type": "*github.com/gucodero/newman/gen/testdata/configrules.Config",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/gen/testdata/configrules.NewConfigSingleton",
+      "file": "main.go",
+      "line": 7,
+      "column": 6,
+      "dependencies": [],
+      "method": "configSingleton",
+      "replacer": "ConfigSingleton"
+    },
+    {
+      "id": 1,
+      "type": "*github.com/gucodero/newman/gen/testdata/configrules.HTTPClient",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/gen/testdata/configrules.NewHTTPClient",
+      "file": "main.go",
+      "line": 12,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "cfg",
+          "module": 0,
+          "via": "value"
+        }
+      ],
+      "method": "httpClient",
+      "replacer": "HTTPClient"
+    },
+    {
+      "id": 2,
+      "type": "*github.com/gucodero/newman/gen/testdata/configrules.UsersHandler",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/gen/testdata/configrules.NewUsersHandler",
+      "file": "main.go",
+      "line": 17,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "client",
+          "module": 1,
+          "via": "value"
+        }
+      ],
+      "method": "usersHandler",
+      "replacer": "UsersHandler"
+    }
+  ]
+}

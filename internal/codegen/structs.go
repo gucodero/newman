@@ -103,7 +103,6 @@ func structFile(pkg *packages.Package, mods []*analysis.Provider) ([]byte, error
 
 	var src bytes.Buffer
 	src.WriteString(header + "\n\n")
-	fmt.Fprintf(&src, "//go:build !%s\n\n", analysis.BuildTag)
 	fmt.Fprintf(&src, "package %s\n\n", pkg.Types.Name())
 	if len(imports.byPath) > 0 {
 		imports.write(&src)
@@ -118,4 +117,4 @@ func structFile(pkg *packages.Package, mods []*analysis.Provider) ([]byte, error
 
 // IsGenerated reports whether src is a file that newman generated, which it
 // may then overwrite or remove.
-func IsGenerated(src []byte) bool { return bytes.HasPrefix(src, []byte(header+"\n")) }
+func IsGenerated(src []byte) bool { return analysis.IsGenerated(src) }

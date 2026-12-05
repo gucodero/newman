@@ -1,0 +1,131 @@
+{
+  "package": "github.com/gucodero/newman/gen/testdata/dotedges",
+  "application": {
+    "func": "github.com/gucodero/newman/gen/testdata/dotedges.NewmanApplication",
+    "file": "main.go",
+    "line": 34,
+    "column": 6,
+    "params": [
+      {
+        "param": "b",
+        "module": 4,
+        "via": "value"
+      },
+      {
+        "param": "c",
+        "module": 3,
+        "via": "value"
+      },
+      {
+        "param": "d",
+        "module": 2,
+        "via": "value"
+      },
+      {
+        "param": "s",
+        "module": 1,
+        "via": "value"
+      }
+    ]
+  },
+  "modules": [
+    {
+      "id": 0,
+      "type": "*github.com/gucodero/newman/gen/testdata/dotedges.A",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/gen/testdata/dotedges.NewASingleton",
+      "file": "main.go",
+      "line": 10,
+      "column": 6,
+      "dependencies": [],
+      "method": "aSingleton",
+      "replacer": "ASingleton"
+    },
+    {
+      "id": 1,
+      "type": "struct{Port int \"json:\\\"port\\\"\"}",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/gen/testdata/dotedges.NewSettingsSingleton",
+      "file": "main.go",
+      "line": 26,
+      "column": 6,
+      "dependencies": [],
+      "method": "settingsSingleton",
+      "replacer": "SettingsSingleton"
+    },
+    {
+      "id": 2,
+      "type": "*github.com/gucodero/newman/gen/testdata/dotedges.D",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/gen/testdata/dotedges.NewDFactory",
+      "file": "main.go",
+      "line": 24,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "p",
+          "module": 0,
+          "via": "provider"
+        }
+      ],
+      "method": "dFactory",
+      "replacer": "DFactory"
+    },
+    {
+      "id": 3,
+      "type": "*github.com/gucodero/newman/gen/testdata/dotedges.C",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/gen/testdata/dotedges.NewCFactory",
+      "file": "main.go",
+      "line": 19,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "a",
+          "module": 0,
+          "via": "value"
+        },
+        {
+          "param": "p",
+          "module": 0,
+          "via": "provider"
+        }
+      ],
+      "method": "cFactory",
+      "replacer": "CFactory"
+    },
+    {
+      "id": 4,
+      "type": "*github.com/gucodero/newman/gen/testdata/dotedges.B",
+      "kind": "constructor",
+      "lifetime": "factory",
+      "inScope": false,
+      "func": "github.com/gucodero/newman/gen/testdata/dotedges.NewBFactory",
+      "file": "main.go",
+      "line": 15,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "p",
+          "module": 0,
+          "via": "provider"
+        },
+        {
+          "param": "a",
+          "module": 0,
+          "via": "value"
+        }
+      ],
+      "method": "bFactory",
+      "replacer": "BFactory"
+    }
+  ]
+}

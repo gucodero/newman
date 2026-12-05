@@ -15,17 +15,17 @@ go test ./...
 
 `internal/config` (newman.yaml) → `internal/analysis` (go/packages) →
 `internal/depgraph` (DAG) → `internal/codegen` (newman_gen.go), orquestados
-por `internal/generator`. Los diagnósticos viven en `internal/diag` y el CLI,
+por `gen`. Los diagnósticos viven en `internal/diag` y el CLI,
 en `cmd/newman`. La raíz es el paquete de runtime: solo librería estándar.
 
 ## Reglas
 
 - **La salida es un contrato.** Cada fixture de
-  `internal/generator/testdata` guarda lo que newman escribe para él:
+  `gen/testdata` guarda lo que newman escribe para él:
   `newman_gen.go.golden`, `warnings.golden`, `program.golden` (la salida de
   `-inspect`), `structs.golden` (los `newman_structs_gen.go` de los módulos
   desde structs) y `diagnostics.golden`. Un cambio de salida tiene que ser
-  intencional: regenera con `go test ./internal/generator -update` y revisa el
+  intencional: regenera con `go test ./gen -update` y revisa el
   diff entero.
 - **Diagnósticos:** cada uno se reporta con `diags.Report(diag.<Código>, ...)`.
   Un problema nuevo lleva un código nuevo en `internal/diag/codes.go`, con
@@ -42,6 +42,9 @@ en `cmd/newman`. La raíz es el paquete de runtime: solo librería estándar.
 - **newman.yaml:** una clave nueva va en `internal/config`, en
   `newman.schema.json` (`TestSchema` los compara) y en el README. Las claves
   desconocidas son errores, nunca se ignoran.
+- **API pública:** el runtime (la raíz) y `gen`, que usan otros generadores
+  como netman. Un cambio incompatible en ellas, o en la salida de `-json` e
+  `-inspect`, se anota en "Cambios incompatibles" del README.
 - **Idioma:** documentación (README, explicaciones de los códigos, este
   archivo) en español; código, comentarios, mensajes y tests en inglés.
 - **Go:** el mínimo es el de `go.mod`. Con cada versión nueva de Go, corre

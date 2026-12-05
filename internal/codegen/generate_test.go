@@ -19,7 +19,7 @@ import (
 func generate(t *testing.T, fixture string) []byte {
 	t.Helper()
 	prog, diags, err := analysis.Load(analysis.Config{
-		Dir:      filepath.Join("..", "generator", "testdata", fixture),
+		Dir:      filepath.Join("..", "..", "gen", "testdata", fixture),
 		Patterns: []string{"./..."},
 	})
 	if err != nil || diags.HasErrors() {
@@ -53,8 +53,7 @@ func TestGenerateIsDeterministicAndValid(t *testing.T) {
 	}
 	src := string(a)
 	for _, want := range []string{
-		header,
-		"//go:build !newmangen",
+		header + "\n\npackage main\n",
 		"storeSingletonLazy newman.Lazy[store.Store]",
 		"func (m *newmanModules) storeSingleton() (store.Store, error) {\n\treturn m.storeSingletonLazy.Get(m.buildStoreSingleton)",
 		"if out, err = store.NewStoreSingleton(); err != nil {",
