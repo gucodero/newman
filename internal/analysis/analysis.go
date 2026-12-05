@@ -97,7 +97,11 @@ func Load(cfg Config) (*Program, diag.List, error) {
 	}
 	for _, r := range cfg.Rules {
 		if !found.used[r] {
-			diags.Report(diag.UnusedRule, r.Pos, "rule %s of %s matches no function of the scanned packages", r, config.FileName)
+			what := "function"
+			if r.Structs != "" {
+				what = "type"
+			}
+			diags.Report(diag.UnusedRule, r.Pos, "rule %s of %s matches no %s of the scanned packages", r, config.FileName, what)
 		}
 	}
 
@@ -176,8 +180,8 @@ func (d *declarations) scan(pkg *packages.Package, diags *diag.List) {
 	for _, name := range scope.Names() {
 		if tn, ok := scope.Lookup(name).(*types.TypeName); ok {
 			ds := directives.of(tn)
-			if s, ok := d.classifyStruct(pkg, tn, diags); ok {
-				d.providers = append(d.providers, scanStruct(pkg, tn, s, ds, diags)...)
+			if s, auto, ok := d.classifyStruct(pkg, tn, diags); ok {
+				d.providers = append(d.providers, markAuto(scanStruct(pkg, tn, s, ds, diags), auto)...)
 			} else if ds.any() {
 				diags.Report(diag.Misplaced, ds.pos, "newman directives are only allowed on the struct types that a structs rule of newman.yaml makes modules; %s is not one", name)
 			}
@@ -197,8 +201,8 @@ func (d *declarations) scan(pkg *packages.Package, diags *diag.List) {
 			if sd := scanScope(pkg, fn, ds, diags); sd != nil {
 				d.scopes = append(d.scopes, sd)
 			}
-		} else if s, ok := d.classify(pkg, fn, diags); ok {
-			d.providers = append(d.providers, scanProvider(pkg, fn, s, ds, diags)...)
+		} else if s, auto, ok := d.classify(pkg, fn, diags); ok {
+			d.providers = append(d.providers, markAuto(scanProvider(pkg, fn, s, ds, diags), auto)...)
 		} else if ds.any() {
 			misplaced(ds.pos, name, diags)
 		}
@@ -208,9 +212,9 @@ func (d *declarations) scan(pkg *packages.Package, diags *diag.List) {
 // classify says whether fn is a constructor, by the conventions or by a rule
 // of newman.yaml, and the lifetime of its module. A function that more than
 // one of them match is reported, and is not a constructor.
-func (d *declarations) classify(pkg *packages.Package, fn *types.Func, diags *diag.List) (newman.Scope, bool) {
+func (d *declarations) classify(pkg *packages.Package, fn *types.Func, diags *diag.List) (scope newman.Scope, auto, ok bool) {
 	var matched []string
-	scope, ok := classifyName(fn.Name())
+	scope, ok = classifyName(fn.Name())
 	if ok {
 		matched = append(matched, "the convention New<Name>"+suffixes[scope])
 	}
@@ -218,15 +222,24 @@ func (d *declarations) classify(pkg *packages.Package, fn *types.Func, diags *di
 		if r.Match(pkg.PkgPath, fn.Name()) {
 			d.used[r] = true
 			matched = append(matched, fmt.Sprintf("the rule %s at %s", r, r.Pos))
-			scope, ok = r.Lifetime, true
+			scope, auto, ok = r.Lifetime, r.Auto, true
 		}
 	}
 	if len(matched) > 1 {
 		e := diags.Report(diag.RuleConflict, pkg.Fset.Position(fn.Pos()), "%s.%s matches %d rules; a constructor must match one", fn.Pkg().Name(), fn.Name(), len(matched))
 		e.Details = matched
-		return 0, false
+		return 0, false, false
 	}
-	return scope, ok
+	return scope, auto, ok
+}
+
+// markAuto marks the modules of a constructor, and those of its
+// //newman:bind directives, as having the lifetime that newman infers.
+func markAuto(mods []*Provider, auto bool) []*Provider {
+	for _, p := range mods {
+		p.Auto = auto
+	}
+	return mods
 }
 
 // misplaced reports the directives of a function that is neither a

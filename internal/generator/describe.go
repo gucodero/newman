@@ -48,6 +48,9 @@ type Module struct {
 	Kind string `json:"kind"`
 	// Lifetime is "singleton", "factory" or "scoped".
 	Lifetime string `json:"lifetime"`
+	// Auto is set when newman inferred Lifetime: a rule of newman.yaml
+	// gives the module lifetime: auto.
+	Auto bool `json:"auto,omitempty"`
 	// InScope is set for the modules that need a scope: scoped modules,
 	// values of NewmanScope and the factories that depend on them.
 	InScope bool `json:"inScope"`
@@ -158,7 +161,7 @@ func (r *Result) Describe() *Program {
 		a := access[p]
 		m := Module{
 			ID: i, Type: types.TypeString(p.Type, nil), Name: p.Named, Kind: kinds[p.Kind()],
-			Lifetime: p.Scope.String(), InScope: g.InScope[p], Eager: p.Eager, Closes: p.Closer != analysis.CloseNone,
+			Lifetime: p.Scope.String(), Auto: p.Auto, InScope: g.InScope[p], Eager: p.Eager, Closes: p.Closer != analysis.CloseNone,
 			Position: position(p.Pos), Dependencies: deps(p.Params, g.Deps[p]),
 			Method: a.Method, Field: a.Field, Replacer: a.Replacer,
 		}

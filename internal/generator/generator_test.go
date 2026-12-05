@@ -270,6 +270,16 @@ func TestGenerateCompiles(t *testing.T) {
 			"// allPool provides store.Pools (factory): every module of type *pg.Pool.",
 			"return store.Pools{p0}, nil",
 		}},
+		{"auto", "", []string{
+			"func (m *newmanModules) configService() (*ConfigService, error) {",
+			"func (m *newmanModules) httpClient() (*HTTPClient, error) {",
+			"func (m *newmanModules) usersService() (*UsersService, error) {",
+			"func (s *newmanScope) requestService() (*RequestService, error) {",
+			"func (s *newmanScope) usersController() (*UsersController, error) {",
+			"func (s *newmanScope) usersControllerAsHandler() (Handler, error) {",
+			"func (s *newmanScope) reportController() (*ReportController, error) {",
+			"func (s *newmanScope) counterFactory() (out *Counter, err error) {",
+		}},
 		{"structs", "", []string{
 			"func (s *newmanScope) usersController() (out *users.UsersController, err error) {",
 			"return users.NewUsersController(p0, s.usersRepo, p1), nil",
@@ -337,7 +347,7 @@ func TestGenerateCompiles(t *testing.T) {
 			if w := warnings; tt.fixture == "noapp" && !strings.Contains(w, "//newman:eager on app.NewPoolSingleton has no effect: runApp builds eager singletons, and there is no NewmanApplication") {
 				t.Errorf("warnings miss //newman:eager without NewmanApplication:\n%s", w)
 			}
-			if !strings.HasPrefix(tt.fixture, "scope") && tt.fixture != "structs" && strings.Contains(src, "newmanScope") {
+			if !strings.HasPrefix(tt.fixture, "scope") && tt.fixture != "structs" && tt.fixture != "auto" && strings.Contains(src, "newmanScope") {
 				t.Error("newmanScope must not be generated without NewmanScope or scoped modules")
 			}
 			if tt.fixture == "scopes" && strings.Contains(src, "ScopeScoped") {
@@ -444,6 +454,12 @@ func TestGenerateErrors(t *testing.T) {
 			"//newman:inject is not allowed on struct module main.ShopController",
 			"newman directives are only allowed on the struct types that a structs rule of newman.yaml makes modules; Plain is not one (NM203)",
 		}},
+		{"autobad", []string{
+			"main.go:15:6: newman: //newman:eager on main.NewAuditService, whose lifetime is auto: it depends on context.Context (parameter ctx of main.NewmanScope), so it is scoped, which has no single value to build at start-up (NM205)",
+			"path: main.NewAuditService -> main.NewUsersService -> main.NewRequestService -> main.NewmanScope",
+			"main.go:20:24: newman: NewmanApplication cannot depend on context.Context (parameter ctx of main.NewmanScope), which is scoped",
+			"path: NewmanApplication -> main.NewUsersService -> main.NewRequestService -> main.NewmanScope",
+		}},
 		{"configconflict", []string{
 			"main.go:7:6: newman: main.NewHTTPClient matches 2 rules; a constructor must match one (NM602)",
 			"main.go:12:6: newman: main.NewDBSingleton matches 2 rules; a constructor must match one (NM602)",
@@ -453,7 +469,7 @@ func TestGenerateErrors(t *testing.T) {
 			"newman.yaml:1:10: newman: unsupported version 2; this newman reads version 1 (NM601)",
 			`newman.yaml:3:12: newman: funcs "Make*Client" must start with New, like the name of every constructor (NM601)`,
 			`newman.yaml:5:12: newman: funcs "New[Client" is not a valid pattern`,
-			`newman.yaml:6:15: newman: unknown lifetime "forever"; it is singleton, factory or scoped (NM601)`,
+			`newman.yaml:6:15: newman: unknown lifetime "forever"; it is auto, singleton, factory or scoped (NM601)`,
 			"newman.yaml:7:5: newman: a rule needs funcs, the pattern of the names of its constructors",
 			`newman.yaml:8:5: newman: unknown key "scope" in a rule; the keys are funcs, structs, packages, lifetime (NM601)`,
 			`newman.yaml:10:15: newman: packages "a/.../b" must be an import path`,

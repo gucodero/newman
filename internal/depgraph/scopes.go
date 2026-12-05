@@ -2,6 +2,7 @@ package depgraph
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/gucodero/newman"
@@ -14,6 +15,14 @@ import (
 // scope, so there is no scope to take it from.
 func (b *builder) checkScopes(g *Graph) {
 	for _, p := range g.Order {
+		if p.Auto && p.Eager && p.Scope == newman.ScopeScoped && p.Kind() == analysis.KindConstructor {
+			path, scoped := scopedPath(g, p)
+			d := b.diags.Report(diag.BadEager, p.Pos, "//newman:eager on %s, whose lifetime is auto: it depends on %s, so it is scoped, which has no single value to build at start-up",
+				p.Name(), scoped.Describe())
+			if len(path) > 1 {
+				d.Details = append(d.Details, "path: "+strings.Join(path, " -> "))
+			}
+		}
 		if p.Scope == newman.ScopeSingleton && p.Kind() == analysis.KindConstructor {
 			b.checkOutlives(g, "singleton "+p.Name(), p.Name(), p.Params, g.Deps[p],
 				"make it scoped too (New<Name>Scoped), or pass the value as an argument to the method that needs it")
@@ -26,11 +35,17 @@ func (b *builder) checkScopes(g *Graph) {
 }
 
 // inScope returns the providers that need a scope: the scoped modules, the
-// scope inputs and the factories that depend on any of them. order lists
-// dependencies first, so one pass is enough.
+// scope inputs and the factories that depend on any of them. It infers the
+// lifetime of auto modules on the way: one that depends on a module that
+// needs a scope, even through a newman.Provider, becomes scoped, and so do the
+// interfaces that //newman:bind adds to it. order lists dependencies first,
+// so one pass is enough.
 func inScope(order []*analysis.Provider, deps map[*analysis.Provider][]*analysis.Provider) map[*analysis.Provider]bool {
 	in := make(map[*analysis.Provider]bool)
 	for _, p := range order {
+		if p.Auto && p.Scope == newman.ScopeSingleton && slices.ContainsFunc(deps[p], func(d *analysis.Provider) bool { return in[d] }) {
+			p.SetScoped()
+		}
 		if p.Scope == newman.ScopeScoped {
 			in[p] = true
 			continue
@@ -65,9 +80,10 @@ func (b *builder) checkOutlives(g *Graph, what, name string, params []analysis.P
 
 // scopedPath follows d, a module that needs a scope, down to the scoped
 // module that makes it need one, and returns the names along the way and
-// that module.
+// that module. It goes through the auto modules that are scoped because of
+// it.
 func scopedPath(g *Graph, d *analysis.Provider) (path []string, scoped *analysis.Provider) {
-	for d.Scope != newman.ScopeScoped {
+	for d.Scope != newman.ScopeScoped || d.Auto {
 		path = append(path, d.Name())
 		for _, e := range g.Deps[d] {
 			if g.InScope[e] {

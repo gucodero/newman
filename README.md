@@ -202,7 +202,7 @@ rules:
     lifetime: singleton
   - structs: "*Controller"
     packages: "example.com/app/http/..."
-    lifetime: factory
+    lifetime: auto              # newman la infiere
 ```
 
 - Cada regla tiene `funcs` o `structs`: un patrón de
@@ -211,7 +211,8 @@ rules:
 - `packages`, opcional, limita la regla a paquetes: una ruta de importación, un
   patrón (`example.com/app/*`) o una ruta terminada en `/...` para ella y los
   paquetes que tiene debajo.
-- `lifetime` es `singleton`, `factory` o `scoped`.
+- `lifetime` es `singleton`, `factory`, `scoped` o `auto` (ver
+  [Vida inferida](#vida-inferida-lifetime-auto)).
 - Las convenciones siguen activas. Una función o un tipo que coincide con dos
   reglas, o una función que coincide con una regla y una convención, es un
   error (NM602): newman no elige. Una regla que no coincide con nada es un
@@ -289,6 +290,45 @@ func NewUsersService(store *UsersStore, db *sql.DB) (*UsersService, error) {
   de que exista: newman no reporta ese `undefined`.
 
 Ver [examples/structs](examples/structs).
+
+### Vida inferida: `lifetime: auto`
+
+Con `auto`, newman decide la vida de cada módulo de la regla: es **singleton**,
+salvo que dependa de algo que necesita un scope (un módulo scoped, un valor de
+`NewmanScope` o una factory que dependa de ellos), aunque sea a través de un
+`newman.Provider` o de otro módulo `auto`; entonces es **scoped**, uno por
+scope. Es lo que hace NestJS con los providers de request: la vida por petición
+sube por el grafo, y nadie tiene que marcarla a mano.
+
+```yaml
+rules:
+  - structs: "*Service"
+    lifetime: auto
+```
+
+```go
+type ConfigService struct{}                       // singleton
+type UsersService struct{ cfg *ConfigService }    // singleton
+type RequestService struct{ ctx context.Context } // scoped: ctx es de NewmanScope
+type AuditService struct{ req *RequestService }   // scoped, por RequestService
+```
+
+- Las interfaces de `//newman:bind` de un módulo `auto` tienen su misma vida, y
+  un módulo `auto` que queda scoped se cierra como cualquier scoped (también
+  con `Close(error)`).
+- Lo que no puede depender de algo scoped tampoco puede depender de un módulo
+  `auto` que quedó scoped: `NewmanApplication`, un singleton explícito o un
+  `//newman:eager` dan error (NM501, NM205) con el camino hasta lo que lo hace
+  scoped:
+
+  ```
+  main.go:20:24: newman: NewmanApplication cannot depend on context.Context (parameter ctx of main.NewmanScope), which is scoped: there is one per scope, and NewmanApplication outlives every scope (NM501)
+  	path: NewmanApplication -> main.NewUsersService -> main.NewRequestService -> main.NewmanScope
+  ```
+
+- `auto` nunca elige factory: un valor nuevo en cada resolución se pide
+  explícitamente.
+- `newman -inspect` muestra la vida que newman eligió, con `"auto": true`.
 
 ## Factory vs Singleton
 

@@ -1,0 +1,5 @@
+main.go:15:6: newman: //newman:eager on main.NewAuditService, whose lifetime is auto: it depends on context.Context (parameter ctx of main.NewmanScope), so it is scoped, which has no single value to build at start-up (NM205)
+	path: main.NewAuditService -> main.NewUsersService -> main.NewRequestService -> main.NewmanScope
+main.go:20:24: newman: NewmanApplication cannot depend on context.Context (parameter ctx of main.NewmanScope), which is scoped: there is one per scope, and NewmanApplication outlives every scope (NM501)
+	path: NewmanApplication -> main.NewUsersService -> main.NewRequestService -> main.NewmanScope
+	resolve it inside a scope: newmanBeginScope(...) and its methods

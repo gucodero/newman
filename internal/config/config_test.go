@@ -22,12 +22,12 @@ rules:
     packages: "example.com/app/..."
     lifetime: scoped
   - structs: "*Controller"
-    lifetime: factory
+    lifetime: auto
 `))
 	if len(diags) != 0 {
 		t.Fatalf("diagnostics:\n%s", diags.Format(""))
 	}
-	if len(f.Rules) != 3 || f.Rules[2].Structs != "*Controller" || f.Rules[2].Funcs != "" {
+	if len(f.Rules) != 3 || f.Rules[2].Structs != "*Controller" || f.Rules[2].Funcs != "" || !f.Rules[2].Auto || f.Rules[2].Lifetime != newman.ScopeSingleton || f.Rules[1].Auto {
 		t.Fatalf("got %d rules", len(f.Rules))
 	}
 	r := f.Rules[1]
@@ -185,7 +185,7 @@ func TestSchema(t *testing.T) {
 	if !slices.Equal(keys, []string{"funcs", "lifetime", "packages", "structs"}) || !slices.Equal(items.Required, []string{"lifetime"}) {
 		t.Errorf("rule keys %v, required %v", keys, items.Required)
 	}
-	var want []string
+	want := []string{auto}
 	for l := range lifetimes {
 		want = append(want, l)
 	}

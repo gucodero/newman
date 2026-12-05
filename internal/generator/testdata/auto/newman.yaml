@@ -1,0 +1,8 @@
+version: 1
+rules:
+  - structs: "*Service"
+    lifetime: auto
+  - structs: "*Controller"
+    lifetime: auto
+  - funcs: "New*Client"
+    lifetime: auto
