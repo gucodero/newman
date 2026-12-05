@@ -5,8 +5,9 @@
 //
 //	go run ./bench [flags]
 //
-// Every run executes `go test -bench` on the runtime package and on
-// bench/app (the generated wiring) with -count samples per benchmark, plus a
+// Every run executes `go test -bench` on the runtime package, on bench/app
+// (the generated wiring) and on bench/scope (a request scope) with -count
+// samples per benchmark, plus a
 // second pass of the *Parallel benchmarks with -procs cores. Unless -compare
 // is false, it also runs bench/compare, a separate module that wires the same
 // graph with other dependency injection libraries, and prints how newman
@@ -140,7 +141,7 @@ func main() {
 	flag.StringVar(&o.benchtime, "benchtime", "300ms", "duración de cada muestra (-benchtime de go test)")
 	flag.StringVar(&o.bench, "bench", ".", "expresión regular de los benchmarks a correr")
 	flag.IntVar(&o.procs, "procs", runtime.NumCPU(), "núcleos para los benchmarks *Parallel (0 = no correrlos en paralelo)")
-	flag.StringVar(&o.pkgs, "pkgs", ". ./bench/app", "paquetes, separados por espacios")
+	flag.StringVar(&o.pkgs, "pkgs", ". ./bench/app ./bench/scope", "paquetes, separados por espacios")
 	flag.BoolVar(&o.compare, "compare", true, "medir también otras librerías de inyección con el mismo grafo (módulo "+compareDir+")")
 	flag.StringVar(&o.label, "label", "", "nota para identificar esta ejecución (p. ej. \"Lazy inlineable\")")
 	flag.StringVar(&o.base, "base", "", "ejecución con la que comparar: id, commit o label (por defecto, la anterior)")

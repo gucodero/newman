@@ -87,6 +87,36 @@ func TestGenerateCompiles(t *testing.T) {
 			// t18Factory would inline 17, past the budget: it calls t17Factory.
 			"p0, err := m.t17Factory()",
 		}},
+		{"scopes", "", []string{
+			// One allocation per scope: its values and a Lazy per scoped module.
+			"func newmanBeginScope(ctx context.Context, id RequestID) *newmanScope {\n\treturn &newmanScope{ctx: ctx, id: id}",
+			"txScopedLazy      newman.Lazy[*Tx]",
+			// Modules that need a scope are methods of *newmanScope; they reach
+			// the others through newmanInstance.
+			"p0, err := newmanInstance.dbSingleton()",
+			"if out, err = NewTxScoped(s.ctx, p0, s.id); err != nil {",
+			"func (s *newmanScope) repoFactory() (out *Repo, err error) {",
+			// Providers of scoped modules and of scope values.
+			"NewServiceScoped(p0, p1, s.repoFactory, p2, func() (RequestID, error) { return s.id, nil }, p3)",
+			// End closes dependents first and passes the result to Close(error).
+			"if p2 := p0.Close(err); p2 != nil {",
+			"newman.Bind[*DB](m.container, newman.ScopeSingleton, m.dbSingleton)",
+		}},
+		{"scopenames", "", []string{
+			// Parameters of NewmanScope named _, like a generated local, or
+			// taken by generated code get another name.
+			"func newmanBeginScope(input0 Token, input1 Mode, input2 Level, input3 Shard) *newmanScope {",
+			// A factory that needs a scope inlines the others, and gets
+			// providers of scope values and of plain modules.
+			"p1 := NewAFactory(s.input0, p0)",
+			"return NewBFactory(p1, s.input1, func() (Level, error) { return s.input2, nil }, newmanInstance.clockFactory), nil",
+			"return s.buildBFactory()",
+			"func (s *newmanScope) End(err error) error {\n\treturn err\n}",
+		}},
+		{"scopeonly", "", []string{
+			"func newmanBeginScope() *newmanScope {\n\treturn &newmanScope{}",
+			"spanScopedLazy newman.Lazy[*Span]",
+		}},
 		{"named", "", []string{
 			`newman.BindNamed[*DB](m.container, "replica", newman.ScopeSingleton, m.replicaDBSingleton)`,
 			`newman.BindNamed[*DB](m.container, "analytics", newman.ScopeFactory, m.analyticsDBFactory)`,
@@ -123,6 +153,12 @@ func TestGenerateCompiles(t *testing.T) {
 			if tt.fixture == "noapp" && strings.Contains(src, "runApp") {
 				t.Error("runApp must not be generated without NewmanApplication")
 			}
+			if !strings.HasPrefix(tt.fixture, "scope") && strings.Contains(src, "newmanScope") {
+				t.Error("newmanScope must not be generated without NewmanScope or scoped modules")
+			}
+			if tt.fixture == "scopes" && strings.Contains(src, "ScopeScoped") {
+				t.Error("the container must not hold scoped modules")
+			}
 			typeCheck(t, dir, res)
 		})
 	}
@@ -157,6 +193,24 @@ func TestGenerateErrors(t *testing.T) {
 			"*main.DB has named providers replica: choose one with //newman:inject db=<name>",
 			`main.go:22:23: newman: no provider for *main.Cache named "hot", required by parameter c of main.NewWorkerFactory`,
 			"*main.Cache also has a default provider; remove c from //newman:inject to use it",
+		}},
+		{"scopegraph", []string{
+			"main.go:20:24: newman: singleton main.NewCacheSingleton cannot depend on *main.Tx (main.NewTxScoped, scoped), which is scoped",
+			"path: main.NewCacheSingleton -> main.NewRepoFactory -> main.NewTxScoped",
+			"make it scoped too (New<Name>Scoped)",
+			// Also through a provider.
+			"main.go:25:23: newman: singleton main.NewPoolSingleton cannot depend on *main.Tx",
+			"main.go:27:34: newman: NewmanApplication cannot depend on main.RequestID (parameter id of main.NewmanScope)",
+			"resolve it inside a scope",
+		}},
+		{"scopesig", []string{
+			"main.go:13:1: newman: newman directives are not allowed on NewmanScope",
+			"main.go:14:6: newman: NewmanScope must return nothing; it returns int",
+			"main.go:14:21: newman: parameters a and b of NewmanScope have the same type context.Context",
+			"main.go:14:40: newman: parameter p of NewmanScope must not be newman.Provider[*main.T]",
+		}},
+		{"scopeother", []string{
+			"other/other.go:5:6: newman: NewmanScope must be declared in package github.com/gucodero/newman/internal/generator/testdata/scopeother, which receives the generated file",
 		}},
 		{"directives", []string{
 			"main.go:10:1: newman: unknown directive //newman:nmed; did you mean //newman:named?",
@@ -248,6 +302,35 @@ restored: new db; app: c=real a/real db svc=real a; close real db
 	}
 }
 
+// TestScopesRun runs the scopes fixture with the generated file overlaid: its
+// main begins scopes and checks what they share, what End closes and with
+// which result, a construction error and a replaced scoped module.
+func TestScopesRun(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs a program")
+	}
+	dir, err := filepath.Abs(fixture("scopes"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := Run(Config{Dir: dir, Patterns: []string{"./..."}})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	want := `app: new db; app
+request a: begin a; same tx: true, same service: true, id: a; audit a; commit a; end: <nil>; end again: <nil>
+request b fails: begin b; audit b; rollback b; end: handler failed
+newman: closing main.NewTxScoped: rollback failed
+request bad: resolve: newman: main.NewTxScoped: no tx; end: newman: main.NewTxScoped: no tx
+unused scope: end: <nil>
+replaced tx: fake tx; tx: fake; audit d; commit fake; end: <nil>
+restored: begin e; commit e; end: <nil>
+`
+	if out := runWithGenerated(t, dir, res); out != want {
+		t.Errorf("output:\n%s\nwant:\n%s", out, want)
+	}
+}
+
 // runWithGenerated runs the program in dir with res overlaid as its generated
 // file and returns its output.
 func runWithGenerated(t *testing.T, dir string, res *Result) string {
@@ -294,7 +377,7 @@ func TestOutputOutsideScannedPackages(t *testing.T) {
 // compares the result with the committed newman_gen.go files. Run with
 // -update to rewrite them.
 func TestExamplesUpToDate(t *testing.T) {
-	for _, ex := range []string{"examples/basic", "examples/multipkg", "bench/app"} {
+	for _, ex := range []string{"examples/basic", "examples/multipkg", "bench/app", "bench/scope"} {
 		t.Run(ex, func(t *testing.T) {
 			t.Parallel()
 			dir := filepath.Join("..", "..", filepath.FromSlash(ex))
@@ -313,7 +396,7 @@ func TestExamplesUpToDate(t *testing.T) {
 				t.Fatal(err)
 			}
 			if !bytes.Equal(got, res.Source) {
-				t.Errorf("%s is stale; run go generate ./examples/... ./bench/app or go test ./internal/generator -update", res.Path)
+				t.Errorf("%s is stale; run go generate ./examples/... ./bench/app ./bench/scope or go test ./internal/generator -update", res.Path)
 			}
 		})
 	}

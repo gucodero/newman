@@ -3,7 +3,8 @@
 Inyector de dependencias para Go basado en **convención de nombres** y
 **generación de código**.
 
-- Detecta constructores por su sufijo: `New<Nombre>Factory` y `New<Nombre>Singleton`.
+- Detecta constructores por su sufijo: `New<Nombre>Factory`,
+  `New<Nombre>Singleton` y `New<Nombre>Scoped`.
 - Construye un **grafo acíclico dirigido (DAG)** con todas las dependencias y
   reporta ciclos, dependencias faltantes y duplicados **antes de compilar**,
   con posiciones `archivo:línea:columna`.
@@ -12,6 +13,9 @@ Inyector de dependencias para Go basado en **convención de nombres** y
 - Un constructor puede pedir un **`newman.Provider[T]`** en vez de un `T`:
   recibe una función que resuelve el módulo cuando la llama. Así un singleton
   crea un objeto nuevo en cada petición sin buscar nada en runtime.
+- Con **scopes**, un valor puede ser uno por petición (la transacción, el
+  usuario autenticado) y compartirse dentro de ella; newman valida al generar
+  que ningún singleton dependa de él y lo cierra al terminar la petición.
 - Un tipo puede tener **varias instancias**: una por defecto y otras con un
   identificador (`//newman:named replica`), que los consumidores eligen con
   `//newman:inject db=replica`.
@@ -43,6 +47,7 @@ func main() {
 - [Convenciones](#convenciones)
 - [Factory vs Singleton](#factory-vs-singleton)
 - [Providers: resolver cuando se necesita](#providers-resolver-cuando-se-necesita)
+- [Scopes: valores por petición](#scopes-valores-por-petición)
 - [Varias instancias del mismo tipo](#varias-instancias-del-mismo-tipo)
 - [Entry point: NewmanApplication y runApp](#entry-point-newmanapplication-y-runapp)
 - [Cierre de singletons](#cierre-de-singletons)
@@ -137,11 +142,13 @@ del código y vuelve a ejecutar `go generate` cada vez que cambies un constructo
 |---|---|
 | Factory | `func New<Nombre>Factory(deps...) T` o `(T, error)` |
 | Singleton | `func New<Nombre>Singleton(deps...) T` o `(T, error)` |
+| Scoped | `func New<Nombre>Scoped(deps...) T` o `(T, error)`: uno por scope (ver [Scopes](#scopes-valores-por-petición)) |
 | Clave del módulo | El tipo de retorno `T`, exacto (`*Repo`, `Repo` y la interfaz `Store` son claves distintas) |
 | Dependencias | Los parámetros del constructor; cada uno recibe el proveedor **por defecto** de su tipo (como máximo uno por tipo) o el que elija `//newman:inject` |
 | Instancias con identificador | `//newman:named <id>` encima del constructor: cero o más por tipo (ver [Varias instancias del mismo tipo](#varias-instancias-del-mismo-tipo)) |
 | Provider | Un parámetro `newman.Provider[T]` depende de `T`, pero recibe una función que lo resuelve al llamarla (ver [Providers](#providers-resolver-cuando-se-necesita)) |
 | Entry point | `func NewmanApplication(deps...)` o `func NewmanApplication(deps...) error` |
+| Valores de un scope | `func NewmanScope(valores...)`, opcional |
 
 Detalles:
 
@@ -163,6 +170,10 @@ Detalles:
 | Cuándo se construye | Cada vez que se resuelve | En la primera resolución (**lazy**) |
 | Concurrencia | — | Thread-safe: construcciones concurrentes esperan a la primera; ya construido, leerlo no toma ningún lock |
 | Si el constructor falla | Se devuelve el error | Se devuelve el error y **no se cachea**: el siguiente intento reintenta. Las llamadas que estaban esperando esa construcción reciben el mismo error en vez de reintentar una tras otra |
+
+Hay un tercer alcance, **scoped**: uno por scope (por ejemplo, por petición
+HTTP), lazy y compartido dentro del scope como un singleton. Ver
+[Scopes](#scopes-valores-por-petición).
 
 Nada se construye al arrancar: cada módulo se construye la primera vez que
 alguien lo pide.
@@ -233,6 +244,84 @@ Reglas:
   lo recibe construiría el ciclo de todas formas.
 - En el grafo DOT (`-dot`), las dependencias a través de un provider se
   dibujan punteadas.
+
+## Scopes: valores por petición
+
+Un singleton dura todo el proceso y una factory crea un valor en cada
+resolución. Algunos valores no son ni lo uno ni lo otro: la transacción de una
+petición, el usuario autenticado o el ID de la petición deben ser **uno por
+petición** y compartirse entre todo lo que los usa en esa petición. Para eso
+están los scopes:
+
+```go
+// Los valores que trae cada scope: los parámetros de NewmanScope.
+func NewmanScope(ctx context.Context, r *http.Request) {}
+
+func NewTxScoped(ctx context.Context, db *sql.DB) (*Tx, error)        // una por scope
+func NewCurrentUserScoped(r *http.Request, auth *Auth) (*User, error) // uno por scope
+func NewUserRepoFactory(tx *Tx) *UserRepo                            // usa la Tx del scope
+func NewOrderRepoFactory(tx *Tx) *OrderRepo                          // la misma Tx
+func NewCheckoutFactory(users *UserRepo, orders *OrderRepo, u *User) *Checkout
+```
+
+newman genera `newmanBeginScope`, con los parámetros de `NewmanScope`, y un
+método del scope por cada módulo que vive en él:
+
+```go
+func serveCheckout(w http.ResponseWriter, r *http.Request) {
+	s := newmanBeginScope(r.Context(), r) // una asignación; todavía no construye nada
+	c, err := s.checkoutFactory()         // UserRepo y OrderRepo reciben la misma Tx
+	if err == nil {
+		err = c.Run(w)
+	}
+	if err = s.End(err); err != nil { // confirma o revierte la Tx, y la cierra
+		log.Print(err)
+	}
+}
+```
+
+- **`New<Nombre>Scoped`**: un valor por scope, construido la primera vez que
+  se pide y compartido dentro del scope. Como un singleton, es lazy, seguro
+  para usar desde varias goroutines del mismo scope, y un error no se cachea.
+- **`NewmanScope`**: cada parámetro es un valor que recibe el scope al empezar
+  y que cualquier constructor puede pedir como dependencia. Su cuerpo no se
+  usa. Es opcional (sin él, `newmanBeginScope()` no recibe nada) y va en el
+  paquete de `NewmanApplication`. Cada parámetro necesita su propio tipo
+  (`type RequestID string`).
+- **Factories en el scope**: una factory que depende de algo scoped, directa o
+  indirectamente, también vive en el scope. Sigue creando un valor nuevo en
+  cada resolución, pero con los valores scoped de ese scope.
+- **Lo que vive más que un scope no puede depender de él**: ni un singleton
+  (tampoco a través de una factory o de un `newman.Provider`) ni
+  `NewmanApplication`. Es un error al generar, con la ruta completa:
+
+  ```
+  main.go:20:24: newman: singleton main.NewCacheSingleton cannot depend on *main.Tx (main.NewTxScoped, scoped), which is scoped: there is one per scope, and singleton main.NewCacheSingleton outlives every scope
+  	path: main.NewCacheSingleton -> main.NewRepoFactory -> main.NewTxScoped
+  	make it scoped too (New<Name>Scoped), or pass the value as an argument to the method that needs it
+  ```
+
+- **`End(err)` cierra el scope**: cierra los módulos scoped que se
+  construyeron y tienen un método `Close`, dependientes primero. Además de
+  `Close() error` y `Close()`, acepta `Close(error) error` y `Close(error)`,
+  que reciben `err`: `nil` si el trabajo salió bien. Así una transacción
+  decide entre commit y rollback. Corre todos los `Close` aunque alguno falle
+  y devuelve `err` junto con sus errores (`*newman.CloseError`). Los valores
+  de `NewmanScope` y las factories no se cierran.
+- **Costo**: una asignación por scope, con sus valores y un slot lazy por
+  módulo scoped. Los módulos se resuelven con llamadas directas, sin mapas ni
+  reflection. En el [benchmark](#benchmarks), una petición completa (empezar
+  el scope, construir el handler con su transacción y terminarlo) cuesta
+  77 ns, frente a 46 ns cableada a mano.
+- **En pruebas**, `newmanReplace(t).TxScoped(func() (*Tx, error) { ... })`
+  reemplaza un módulo scoped. La función corre una vez por scope, y `End`
+  cierra sus valores como los del constructor, así que la prueba puede ver si
+  hubo commit o rollback.
+
+El container no tiene los módulos que viven en un scope. Los métodos del
+scope no son exportados y se generan en el paquete de `NewmanApplication`
+(normalmente `main`): es ese paquete el que empieza el scope y llama al
+handler. Usarlos desde un framework en otro paquete queda para más adelante.
 
 ## Varias instancias del mismo tipo
 
@@ -460,11 +549,20 @@ main.go:11:6: newman: constructor main.NewTwoValuesSingleton must return T or (T
 main.go:20:6: newman: NewmanApplication must return nothing or error; it returns int
 ```
 
+**Scopes**: un singleton o `NewmanApplication` que depende de algo scoped (ver
+[Scopes](#scopes-valores-por-petición)), y un `NewmanScope` inválido:
+
+```
+main.go:14:6: newman: NewmanScope must return nothing; it returns int
+main.go:14:21: newman: parameters a and b of NewmanScope have the same type context.Context; give each value its own type (type RequestID string)
+```
+
 Otros: constructores o tipos no exportados de otros paquetes, constructores en
-otro paquete `main`, más de un `NewmanApplication`, identificadores reservados
-(`runApp`, `newmanContainer`, `newmanClose`, `newmanReplace`, `newmanReplacer`,
-`newmanReplacements`, `newmanModules`, `newmanInstance`) declarados por
-el usuario, y cualquier error de compilación propio del código analizado.
+otro paquete `main`, más de un `NewmanApplication` o `NewmanScope`,
+identificadores reservados (`runApp`, `newmanContainer`, `newmanClose`,
+`newmanReplace`, `newmanReplacer`, `newmanReplacements`, `newmanModules`,
+`newmanInstance`, `newmanBeginScope`, `newmanScope`) declarados por el
+usuario, y cualquier error de compilación propio del código analizado.
 
 ## Errores en tiempo de ejecución
 
@@ -588,6 +686,9 @@ func (m *newmanModules) userServiceFactory() (out *UserService, err error) {
   para que el código no crezca sin control. Mientras haya
   [módulos reemplazados](#reemplazar-módulos-en-pruebas) llama a los métodos,
   para que los reemplazos lleguen a todas partes.
+- Los módulos que viven en un scope son métodos de `*newmanScope`, que guarda
+  los valores de `NewmanScope` y un `newman.Lazy` por módulo scoped; llegan a
+  los demás módulos a través de `newmanInstance`.
 - La salida es determinista (orden topológico estable) y pasa por `gofmt`.
 - Los imports se renombran si chocan entre sí, con identificadores de tu
   paquete o con variables del código generado (p. ej. `http2 "net/http"`
@@ -699,8 +800,11 @@ identificador de un tipo, provoca `panic`.
   identificadores (`//newman:named`) o tipos distintos (`type DSN string`).
 - Sin constructores genéricos ni variádicos.
 - Un constructor no puede devolver un `newman.Provider[T]`.
-- newman solo llama a `Close() error` o `Close()` de los singletons, sin
-  argumentos ni `context.Context`; un cierre con otra forma lo haces tú.
+- newman solo llama a `Close() error` o `Close()` de los singletons, y además
+  a `Close(error) error` o `Close(error)` de los módulos scoped; un cierre con
+  otra forma (con un `context.Context`, por ejemplo) lo haces tú.
+- `NewmanScope` va en el paquete de `NewmanApplication`, y sus parámetros
+  tienen tipos distintos entre sí.
 - `runApp` y `newmanContainer` son no exportados y viven en el paquete de
   `NewmanApplication` (normalmente `main`). Los otros paquetes reciben sus
   dependencias, o un `newman.Provider`, como parámetros del constructor; si
@@ -709,18 +813,18 @@ identificador de un tipo, provoca `panic`.
   entra en pánico se reintenta en la siguiente resolución.
 - Reservado: el build tag `newmangen` y los identificadores `runApp`,
   `newmanContainer`, `newmanClose`, `newmanReplace`, `newmanReplacer`,
-  `newmanReplacements`, `newmanModules` y `newmanInstance` en el paquete de
-  salida.
+  `newmanReplacements`, `newmanModules`, `newmanInstance`, `newmanBeginScope`
+  y `newmanScope` en el paquete de salida.
 
 ## Arquitectura
 
 ```
 newman/                 runtime (sólo stdlib): Container, Lazy[T], Bind, Resolve[T], Provider[T], BuildError, CloseError
 cmd/newman/             CLI usada desde //go:generate
-internal/analysis/      paso 1: go/packages + go/types → constructores y NewmanApplication
+internal/analysis/      paso 1: go/packages + go/types → constructores, NewmanApplication y NewmanScope
 internal/depgraph/      paso 2: DAG con github.com/dominikbraun/graph (PreventCycles,
                         ShortestPath para reconstruir ciclos, StableTopologicalSort, DOT)
-internal/codegen/       paso 3: genera newman_gen.go (módulos, container, runApp) + gofmt
+internal/codegen/       paso 3: genera newman_gen.go (módulos, container, runApp, scope) + gofmt
 internal/generator/     orquesta los tres pasos y elige el paquete de salida
 internal/diag/          diagnósticos estilo compilador
 examples/               ejemplos ejecutables
@@ -738,7 +842,8 @@ examples/               ejemplos ejecutables
   caso de error (ciclo, auto-ciclo, faltante, duplicado, firmas inválidas,
   no exportados, dos aplicaciones, identificadores reservados, archivo generado
   obsoleto, colisiones de imports, dependencia cautiva, instancias con
-  identificador, directivas mal escritas, providers y factories en línea).
+  identificador, directivas mal escritas, providers, factories en línea,
+  cierre, reemplazos y scopes).
 
 ```sh
 go generate ./examples/...     # regenera los ejemplos
@@ -773,6 +878,7 @@ Mediana por operación en un Apple M5 Pro (Go 1.26):
 |---|---|---|---|---|---|---|
 | Arranque en frío | 181 ns | 130 ns | 90 ns | 17 µs | 39 µs | 87 µs |
 | Por petición | 78 ns² | 76 ns | 52 ns¹ | 3.9 µs | — | — |
+| Petición con scope³ | 77 ns | 46 ns | — | — | — | — |
 | Resolver un singleton | 8.1 ns | — | — | 138 ns | 637 ns | — |
 | Resolver un singleton, 18 núcleos | 0.63 ns | — | — | 231 ns | 256 ns | — |
 
@@ -780,6 +886,9 @@ Mediana por operación en un Apple M5 Pro (Go 1.26):
 construye menos objetos. dig y fx no tienen factories.
 ² Con un `newman.Provider[*Handler]` en un servidor singleton; con
 `newman.Resolve` se suman ~8 ns de búsqueda.
+³ [`bench/scope`](bench/scope): `newmanBeginScope`, un handler cuyos dos
+repositorios comparten la transacción del scope, y `End`, que la confirma. La
+diferencia es la asignación del scope y el lock de su slot lazy.
 
 ## Licencia
 

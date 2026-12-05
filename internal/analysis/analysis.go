@@ -1,7 +1,8 @@
 // Package analysis is the first stage of the newman generator: it loads Go
 // packages with golang.org/x/tools/go/packages and discovers constructors
-// (New<Name>Factory / New<Name>Singleton) and the NewmanApplication entry
-// point, validating their signatures.
+// (New<Name>Factory / New<Name>Singleton / New<Name>Scoped), the
+// NewmanApplication entry point and the NewmanScope declaration, validating
+// their signatures.
 package analysis
 
 import (
@@ -30,8 +31,13 @@ const (
 	// parameters are resolved by the generated runApp function.
 	ApplicationName = "NewmanApplication"
 
+	// ScopeName is the name of the function whose parameters are the values
+	// that each scope receives when it begins.
+	ScopeName = "NewmanScope"
+
 	factorySuffix   = "Factory"
 	singletonSuffix = "Singleton"
+	scopedSuffix    = "Scoped"
 
 	// RuntimePath is the import path of the newman runtime package.
 	RuntimePath = "github.com/gucodero/newman"
@@ -68,9 +74,11 @@ func depTypes(params []*types.Var) (needs []types.Type, deferred []bool) {
 // file. User code may reference them before the file exists, so "undefined"
 // errors about them are tolerated while loading.
 var GeneratedIdents = []string{"runApp", "newmanContainer", "newmanClose", "newmanReplace",
-	"newmanReplacer", "newmanReplacements", "newmanModules", "newmanInstance"}
+	"newmanReplacer", "newmanReplacements", "newmanModules", "newmanInstance",
+	"newmanBeginScope", "newmanScope"}
 
-// Provider is a constructor discovered by its name.
+// Provider is a constructor discovered by its name, or a parameter of
+// NewmanScope: a scoped module whose value each scope receives when it begins.
 type Provider struct {
 	Func    *types.Func
 	Package *packages.Package
@@ -94,10 +102,14 @@ type Provider struct {
 	Inject []string
 	// ReturnsError is true for constructors returning (T, error).
 	ReturnsError bool
-	// Closer says how generated code closes a singleton: CloseNone, or which
-	// Close method its type has. Always CloseNone for factories.
+	// Closer says how generated code closes a singleton or a scoped module:
+	// CloseNone, or which Close method its type has. Always CloseNone for
+	// factories and scope inputs.
 	Closer Closer
-	Pos    token.Position
+	// Input is the parameter of NewmanScope that provides this module, or nil
+	// for a constructor. Func is then NewmanScope, and Params is empty.
+	Input *types.Var
+	Pos   token.Position
 }
 
 // Closer is the Close method of a module's type.
@@ -111,32 +123,55 @@ const (
 	CloseError
 	// CloseVoid: the type has Close() with no results.
 	CloseVoid
+	// CloseResultError: scoped modules only; the type has Close(error) error,
+	// which receives the result of the scope (nil on success), so that a
+	// transaction can commit or roll back.
+	CloseResultError
+	// CloseResultVoid: scoped modules only; the type has Close(error).
+	CloseResultVoid
 )
 
+// TakesResult reports whether Close receives the result of the scope.
+func (c Closer) TakesResult() bool { return c == CloseResultError || c == CloseResultVoid }
+
+// ReturnsError reports whether Close returns an error.
+func (c Closer) ReturnsError() bool { return c == CloseError || c == CloseResultError }
+
 // closerOf returns how a value of type t is closed: by an exported method
-// Close with no parameters that returns nothing or only an error, callable on
-// a local variable of type t (so pointer methods of a non-pointer t count).
-func closerOf(t types.Type) Closer {
+// Close callable on a local variable of type t (so pointer methods of a
+// non-pointer t count), with no parameters or, if result is true, a single
+// error parameter, that returns nothing or only an error.
+func closerOf(t types.Type, result bool) Closer {
 	obj, _, _ := types.LookupFieldOrMethod(t, true, nil, "Close")
 	fn, ok := obj.(*types.Func)
 	if !ok {
 		return CloseNone
 	}
 	sig := fn.Type().(*types.Signature)
-	if sig.Params().Len() != 0 || sig.Variadic() {
+	if sig.Variadic() {
 		return CloseNone
 	}
-	switch res := sig.Results(); {
+	params, res := sig.Params(), sig.Results()
+	takes := params.Len() == 1 && isError(params.At(0).Type())
+	if params.Len() != 0 && !(result && takes) {
+		return CloseNone
+	}
+	switch {
+	case res.Len() == 0 && takes:
+		return CloseResultVoid
 	case res.Len() == 0:
 		return CloseVoid
-	case res.Len() == 1 && types.Identical(res.At(0).Type(), types.Universe.Lookup("error").Type()):
+	case res.Len() == 1 && isError(res.At(0).Type()) && takes:
+		return CloseResultError
+	case res.Len() == 1 && isError(res.At(0).Type()):
 		return CloseError
 	}
 	return CloseNone
 }
 
 // Name returns the package-qualified constructor name, e.g.
-// "repository.NewUserRepositorySingleton".
+// "repository.NewUserRepositorySingleton", or "main.NewmanScope" for a
+// scope input.
 func (p *Provider) Name() string {
 	return p.Func.Pkg().Name() + "." + p.Func.Name()
 }
@@ -154,6 +189,16 @@ func (p *Provider) KeyString() string {
 	return fmt.Sprintf("%s named %q", p.TypeString(), p.Named)
 }
 
+// Describe describes the module for diagnostics: its key and where it comes
+// from, e.g. "*sql.Tx (main.NewTxScoped, scoped)" or
+// "*http.Request (parameter r of main.NewmanScope)".
+func (p *Provider) Describe() string {
+	if p.Input != nil {
+		return fmt.Sprintf("%s (parameter %s of %s)", p.KeyString(), p.Input.Name(), p.Name())
+	}
+	return fmt.Sprintf("%s (%s, %s)", p.KeyString(), p.Name(), p.Scope)
+}
+
 // Application is the NewmanApplication entry point.
 type Application struct {
 	Func    *types.Func
@@ -168,6 +213,17 @@ type Application struct {
 	Pos          token.Position
 }
 
+// ScopeDecl is the NewmanScope declaration: its parameters are the values
+// that each scope receives when it begins. Its body is not used.
+type ScopeDecl struct {
+	Func    *types.Func
+	Package *packages.Package
+	// Inputs has one scope input per parameter. They are in
+	// Program.Providers too.
+	Inputs []*Provider
+	Pos    token.Position
+}
+
 // Program is the result of loading and scanning the requested packages.
 type Program struct {
 	// Packages are the root packages matched by the patterns.
@@ -177,6 +233,8 @@ type Program struct {
 	Providers []*Provider
 	// Application is nil when no NewmanApplication was found.
 	Application *Application
+	// Scope is nil when no NewmanScope was found.
+	Scope *ScopeDecl
 }
 
 // Config controls how packages are loaded.
@@ -228,6 +286,7 @@ func Load(cfg Config) (*Program, diag.List, error) {
 
 	prog := &Program{Packages: pkgs}
 	var apps []*Application
+	var scopes []*ScopeDecl
 	for _, pkg := range pkgs {
 		directives := collectDirectives(pkg, &diags)
 		scope := pkg.Types.Scope()
@@ -243,6 +302,12 @@ func Load(cfg Config) (*Program, diag.List, error) {
 				}
 				continue
 			}
+			if name == ScopeName {
+				if sd := scanScope(pkg, fn, ds, &diags); sd != nil {
+					scopes = append(scopes, sd)
+				}
+				continue
+			}
 			if s, ok := ClassifyName(name); ok {
 				if p := scanProvider(pkg, fn, s, ds, &diags); p != nil {
 					prog.Providers = append(prog.Providers, p)
@@ -250,13 +315,26 @@ func Load(cfg Config) (*Program, diag.List, error) {
 				continue
 			}
 			if ds != nil {
-				diags.Errorf(ds.pos, "newman directives are only allowed on constructors (New<Name>Factory, New<Name>Singleton) and on %s; %s is neither",
+				diags.Errorf(ds.pos, "newman directives are only allowed on constructors (New<Name>Factory, New<Name>Singleton, New<Name>Scoped) and on %s; %s is neither",
 					ApplicationName, name)
 			}
 		}
 	}
 
-	sort.Slice(prog.Providers, func(i, j int) bool {
+	switch len(scopes) {
+	case 0:
+	case 1:
+		prog.Scope = scopes[0]
+		prog.Providers = append(prog.Providers, scopes[0].Inputs...)
+	default:
+		d := diags.Errorf(scopes[0].Pos, "%s is declared in %d packages; at most one is allowed", ScopeName, len(scopes))
+		for _, s := range scopes {
+			d.Details = append(d.Details, fmt.Sprintf("declared at %s (package %s)", s.Pos, s.Package.PkgPath))
+		}
+	}
+	// Stable, so that the inputs of NewmanScope keep the order of its
+	// parameters.
+	sort.SliceStable(prog.Providers, func(i, j int) bool {
 		a, b := prog.Providers[i].Func, prog.Providers[j].Func
 		if a.Pkg().Path() != b.Pkg().Path() {
 			return a.Pkg().Path() < b.Pkg().Path()
@@ -378,6 +456,8 @@ func ClassifyName(name string) (newman.Scope, bool) {
 		scope, rest = newman.ScopeFactory, strings.TrimSuffix(rest, factorySuffix)
 	case strings.HasSuffix(rest, singletonSuffix):
 		scope, rest = newman.ScopeSingleton, strings.TrimSuffix(rest, singletonSuffix)
+	case strings.HasSuffix(rest, scopedSuffix):
+		scope, rest = newman.ScopeScoped, strings.TrimSuffix(rest, scopedSuffix)
 	default:
 		return 0, false
 	}
@@ -417,8 +497,8 @@ func scanProvider(pkg *packages.Package, fn *types.Func, scope newman.Scope, ds 
 		p.Params = append(p.Params, sig.Params().At(i))
 	}
 	p.DepTypes, p.Deferred = depTypes(p.Params)
-	if scope == newman.ScopeSingleton {
-		p.Closer = closerOf(p.Type)
+	if scope != newman.ScopeFactory {
+		p.Closer = closerOf(p.Type, scope == newman.ScopeScoped)
 	}
 	if ds != nil {
 		p.Named = ds.named
@@ -459,6 +539,44 @@ func scanApplication(pkg *packages.Package, fn *types.Func, ds *funcDirectives, 
 		return nil
 	}
 	return app
+}
+
+// scanScope validates NewmanScope and turns each of its parameters into a
+// scope input: a scoped module of the parameter's type.
+func scanScope(pkg *packages.Package, fn *types.Func, ds *funcDirectives, diags *diag.List) *ScopeDecl {
+	pos := pkg.Fset.Position(fn.Pos())
+	sig := fn.Type().(*types.Signature)
+	ok := checkCommon(sig, pos, ScopeName, diags)
+	if ds != nil {
+		diags.Errorf(ds.pos, "newman directives are not allowed on %s: its parameters are the default modules of their types", ScopeName)
+		ok = false
+	}
+	if res := sig.Results(); res.Len() != 0 {
+		diags.Errorf(pos, "%s must return nothing; it returns %s", ScopeName, tupleString(res))
+		ok = false
+	}
+	sd := &ScopeDecl{Func: fn, Package: pkg, Pos: pos}
+	for i := 0; i < sig.Params().Len(); i++ {
+		v := sig.Params().At(i)
+		vpos := pkg.Fset.Position(v.Pos())
+		if _, isProvider := ProvidedType(v.Type()); isProvider {
+			diags.Errorf(vpos, "parameter %s of %s must not be %s: it is a value that the scope receives", v.Name(), ScopeName, TypeString(v.Type()))
+			ok = false
+			continue
+		}
+		for _, q := range sd.Inputs {
+			if types.Identical(q.Type, v.Type()) {
+				diags.Errorf(vpos, "parameters %s and %s of %s have the same type %s; give each value its own type (type RequestID string)",
+					q.Input.Name(), v.Name(), ScopeName, TypeString(v.Type()))
+				ok = false
+			}
+		}
+		sd.Inputs = append(sd.Inputs, &Provider{Func: fn, Package: pkg, Scope: newman.ScopeScoped, Type: v.Type(), Input: v, Pos: vpos})
+	}
+	if !ok {
+		return nil
+	}
+	return sd
 }
 
 func checkCommon(sig *types.Signature, pos token.Position, what string, diags *diag.List) bool {

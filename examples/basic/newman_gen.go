@@ -25,7 +25,7 @@ type newmanModules struct {
 
 // newmanReplacements holds the modules replaced with newmanReplace: true
 // for a singleton whose Lazy slot holds a replacement, the replacement
-// function for a factory.
+// function for the others.
 type newmanReplacements struct {
 	configSingleton         bool
 	loggerSingleton         bool

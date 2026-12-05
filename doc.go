@@ -19,6 +19,7 @@
 //
 //	func NewUserRepositorySingleton(db *sql.DB) *UserRepository  // one lazy instance
 //	func NewUserServiceFactory(r *UserRepository) *UserService   // new instance per resolution
+//	func NewTxScoped(db *sql.DB) (*Tx, error)                    // one instance per scope
 //
 // The returned type is the key of the module, and the parameters are its
 // dependencies. Constructors may also return (T, error).
@@ -71,6 +72,24 @@
 // runApp, providers, the container and every module that depends on it:
 //
 //	newmanReplace(t).DBSingleton(fakeDB)
+//
+// # Scopes
+//
+// A scoped module has one value per scope, such as an HTTP request, shared
+// within it. The parameters of an optional NewmanScope function are the values
+// each scope receives; the generated newmanBeginScope takes them, and End
+// closes the scoped modules that were built, passing the result of the scope
+// to a Close(error) method, so that a transaction can commit or roll back:
+//
+//	func NewmanScope(ctx context.Context, r *http.Request) {}
+//
+//	s := newmanBeginScope(ctx, r)
+//	h, err := s.checkoutFactory()
+//	...
+//	err = s.End(err)
+//
+// A singleton or NewmanApplication cannot depend on a scoped module: the
+// generator reports it, with the path. A [Container] holds no scoped modules.
 //
 // # Generating
 //

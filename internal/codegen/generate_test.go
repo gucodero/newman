@@ -149,6 +149,40 @@ func TestClose(t *testing.T) {
 	}
 }
 
+// TestScopes checks the scope code: where each module lives and how scope
+// values are named, in the codegen package, for coverage.
+func TestScopes(t *testing.T) {
+	for fixture, wants := range map[string][]string{
+		"scopes": {
+			"func (s *newmanScope) txScoped() (*Tx, error) {\n\treturn s.txScopedLazy.Get(s.buildTxScoped)",
+			"if p0 := newmanInstance.replacements; p0 != nil && p0.txScoped != nil {",
+			"txScoped func() (*Tx, error)",
+			"func (r newmanReplacer) TxScoped(v func() (*Tx, error)) {",
+			"called once per scope",
+			"if p2 := p0.Close(err); p2 != nil {",
+			"p0.Close()\n\t}",
+			"return errors.Join(append([]error{err}, out...)...)",
+		},
+		"scopenames": {
+			"func newmanBeginScope(input0 Token, input1 Mode, input2 Level, input3 Shard) *newmanScope {",
+			"func() (Level, error) { return s.input2, nil }",
+			"newmanInstance.clockFactory",
+			"nothing to close",
+		},
+		"scopeonly": {"func newmanBeginScope() *newmanScope {", "// newmanBeginScope begins a scope. It builds nothing"},
+	} {
+		src := regexp.MustCompile(`([^\s]) +`).ReplaceAllString(string(generate(t, fixture)), "$1 ")
+		for _, want := range wants {
+			if !strings.Contains(src, want) {
+				t.Errorf("%s: generated code misses %q:\n%s", fixture, want, src)
+			}
+		}
+		if strings.Contains(src, "ScopeScoped") {
+			t.Errorf("%s: the container must not hold scoped modules", fixture)
+		}
+	}
+}
+
 // TestReplace checks the shape of the replacement code: factories check
 // m.replacements and only those that inline something have a build method
 // without inlining; replacer methods are named after the constructor.

@@ -21,15 +21,22 @@ const (
 	// and return the same value afterwards. Constructors named
 	// New<Name>Singleton get this scope.
 	ScopeSingleton
+	// ScopeScoped modules build their value lazily, at most once per scope
+	// (for example, per HTTP request), and share it within that scope.
+	// Constructors named New<Name>Scoped get this scope. Only generated code
+	// handles them: a Container cannot hold scoped modules.
+	ScopeScoped
 )
 
-// String returns "factory", "singleton" or "unknown".
+// String returns "factory", "singleton", "scoped" or "unknown".
 func (s Scope) String() string {
 	switch s {
 	case ScopeFactory:
 		return "factory"
 	case ScopeSingleton:
 		return "singleton"
+	case ScopeScoped:
+		return "scoped"
 	default:
 		return "unknown"
 	}
@@ -222,6 +229,9 @@ func checkBinding(typ reflect.Type, name string, scope Scope, nilProvider bool) 
 	}
 	if nilProvider {
 		panic("newman: nil provider for " + what)
+	}
+	if scope == ScopeScoped {
+		panic("newman: a container cannot hold scoped modules (" + what + "); they live in the scopes of generated code")
 	}
 	if scope != ScopeFactory && scope != ScopeSingleton {
 		panic(fmt.Sprintf("newman: invalid scope %d for %s", scope, what))
