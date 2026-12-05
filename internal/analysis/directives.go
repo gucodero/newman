@@ -21,11 +21,26 @@ import (
 //
 //	//newman:inject db=replica
 //	func NewReportFactory(db *sql.DB, log Logger) *Report
+//
+//	//newman:eager
+//	func NewConfigSingleton() (*Config, error)
+//
+//	//newman:bind Store
+//	func NewSQLStoreSingleton(db *sql.DB) *SQLStore
+//
+//	//newman:arg user
+//	func NewReportFactory(db *sql.DB, user UserID) *Report
 const (
 	directivePrefix = "//newman:"
 	verbNamed       = "named"
 	verbInject      = "inject"
+	verbEager       = "eager"
+	verbBind        = "bind"
+	verbArg         = "arg"
 )
+
+// verbs lists the directives, for suggestions and error messages.
+var verbs = []string{verbNamed, verbInject, verbEager, verbBind, verbArg}
 
 var identRE = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.-]*$`)
 
@@ -43,6 +58,27 @@ type funcDirectives struct {
 	// receives, from //newman:inject.
 	inject    map[string]string
 	injectPos map[string]token.Position
+	// eager is set by //newman:eager.
+	eager    bool
+	eagerPos token.Position
+	// binds are the types listed by //newman:bind, in order.
+	binds []bindExpr
+	// args are the parameters listed by //newman:arg, in order.
+	args []argName
+}
+
+// argName is a parameter named by //newman:arg.
+type argName struct {
+	name string
+	pos  token.Position
+}
+
+// bindExpr is a type expression of //newman:bind, evaluated later in the
+// scope of the file that holds it.
+type bindExpr struct {
+	expr string
+	pos  token.Position
+	at   token.Pos // inside the file, for types.Eval
 }
 
 // collectDirectives parses the newman directives of every function in pkg. It
@@ -162,12 +198,39 @@ func parseDirectives(fset *token.FileSet, list []*ast.Comment, diags *diag.List)
 					ds.inject[param], ds.injectPos[param] = name, pos
 				}
 			}
+		case verbBind:
+			if len(args) == 0 {
+				diags.Errorf(pos, "//newman:bind needs at least one interface type: //newman:bind <Interface>")
+				ok = false
+			}
+			for _, arg := range args {
+				ds.binds = append(ds.binds, bindExpr{expr: arg, pos: pos, at: c.Pos()})
+			}
+		case verbArg:
+			if len(args) == 0 {
+				diags.Errorf(pos, "//newman:arg needs at least one parameter: //newman:arg <parameter>")
+				ok = false
+			}
+			for _, arg := range args {
+				ds.args = append(ds.args, argName{name: arg, pos: pos})
+			}
+		case verbEager:
+			switch {
+			case len(args) != 0:
+				diags.Errorf(pos, "//newman:eager takes no arguments")
+				ok = false
+			case ds.eager:
+				diags.Errorf(pos, "duplicate //newman:eager")
+				ok = false
+			default:
+				ds.eager, ds.eagerPos = true, pos
+			}
 		default:
 			msg := "unknown directive //newman:" + verb
 			if s := suggestVerb(verb); s != "" {
 				msg += "; did you mean //newman:" + s + "?"
 			} else {
-				msg += "; the directives are //newman:named and //newman:inject"
+				msg += "; the directives are //newman:" + strings.Join(verbs, ", //newman:")
 			}
 			diags.Errorf(pos, "%s", msg)
 			ok = false
@@ -218,7 +281,7 @@ func resolveInject(ds *funcDirectives, params []*types.Var, what string, diags *
 }
 
 func suggestVerb(verb string) string {
-	for _, v := range []string{verbNamed, verbInject} {
+	for _, v := range verbs {
 		if editDistance(verb, v) <= 2 {
 			return v
 		}

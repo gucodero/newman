@@ -202,6 +202,9 @@ func TestScopeErrors(t *testing.T) {
 		"path: main.NewCacheSingleton -> main.NewRepoFactory -> main.NewTxScoped",
 		"singleton main.NewPoolSingleton cannot depend on *main.Tx",
 		"NewmanApplication cannot depend on main.RequestID (parameter id of main.NewmanScope)",
+		// A collection with a scoped module needs a scope.
+		`singleton main.NewPipelineSingleton cannot depend on main.Step named "tx" (main.NewTxStepScoped, scoped, //newman:bind)`,
+		"path: main.NewPipelineSingleton -> newman.All -> main.NewTxStepScoped",
 	} {
 		if !strings.Contains(out, w) {
 			t.Errorf("diagnostics miss %q:\n%s", w, out)
@@ -235,5 +238,80 @@ func TestCanonicalCycle(t *testing.T) {
 	}
 	if canonicalCycle([]int{1, 3, 2, 1}) == a {
 		t.Error("different direction must give a different key")
+	}
+}
+
+// TestExtras checks the modules added by //newman:bind and newman.All, the
+// edges of //newman:arg and how they are drawn.
+func TestExtras(t *testing.T) {
+	var got []string
+	dots := ""
+	for _, fixture := range []string{"bind", "args", "collections"} {
+		g, diags := build(t, fixture)
+		if g == nil {
+			t.Fatalf("Build(%s) failed:\n%s", fixture, diags)
+		}
+		for _, p := range g.Order {
+			if p.Bound == nil && p.Elem == nil && len(p.ArgTypes) == 0 {
+				continue
+			}
+			var deps []string
+			for _, d := range g.Deps[p] {
+				if d == nil {
+					deps = append(deps, "arg")
+					continue
+				}
+				deps = append(deps, d.KeyString())
+			}
+			got = append(got, p.Describe()+": "+strings.Join(deps, ", "))
+		}
+		var buf bytes.Buffer
+		if err := g.WriteDOT(&buf); err != nil {
+			t.Fatal(err)
+		}
+		dots += buf.String()
+	}
+	want := []string{
+		"main.Store (main.NewSQLStoreSingleton, singleton, //newman:bind): *main.SQLStore",
+		`main.Store named "cache" (main.NewMemStoreFactory, factory, //newman:bind): main.MemStore named "cache"`,
+		"main.Clock (main.NewFixedFactory, factory, //newman:bind): main.fixed",
+		`main.Route named "health" (main.NewHealthSingleton, singleton, //newman:bind): *main.Health named "health"`,
+		"io.Closer (main.NewSQLStoreSingleton, singleton, //newman:bind): *main.SQLStore",
+		"*main.Report (main.NewReportFactory, factory): *main.DB, arg, *main.Clock, arg",
+		`main.Greeting named "formal" (main.NewFormalGreetingFactory, factory): arg`,
+		// The default module first, then the named ones by identifier.
+		`newman.All[main.Route] (every module of main.Route): main.Route, main.Route named "admin", main.Route named "health", main.Route named "users"`,
+		"newman.All[main.Plugin] (every module of main.Plugin): ",
+	}
+	sort.Strings(got)
+	sort.Strings(want)
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("modules:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	for _, w := range []string{`label="bind"`, `style="dotted"`, `shape="box3d"`, `every module of main.Route`, `//newman:bind on main.NewSQLStoreSingleton (singleton)`} {
+		if !strings.Contains(dots, w) {
+			t.Errorf("DOT misses %s", w)
+		}
+	}
+}
+
+func TestExtraErrors(t *testing.T) {
+	g, diags := build(t, "extragraph")
+	if g != nil {
+		t.Fatal("Build must fail")
+	}
+	out := diags.Error()
+	for _, w := range []string{
+		"parameter r of main.NewASingleton cannot receive *main.Report",
+		"declare it as newman.Provider1[main.ID, *main.Report] and call it with them",
+		"has type newman.Provider[*main.Report], but *main.Report (main.NewReportFactory, factory) takes arguments (main.ID)",
+		"takes no arguments",
+		"newman.All[*main.Report] cannot hold",
+		"circular dependency detected",
+		"add //newman:bind Store above it",
+	} {
+		if !strings.Contains(out, w) {
+			t.Errorf("diagnostics miss %q:\n%s", w, out)
+		}
 	}
 }

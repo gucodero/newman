@@ -3,6 +3,8 @@ package analysis
 import (
 	"go/types"
 
+	"golang.org/x/tools/go/packages"
+
 	"github.com/gucodero/newman/internal/diag"
 )
 
@@ -18,6 +20,14 @@ func CheckAccess(prog *Program, out *types.Package) (diags diag.List) {
 	for _, p := range prog.Providers {
 		if p.Input != nil {
 			continue // NewmanScope is in package out, checked above
+		}
+		if p.Bound != nil {
+			// The constructor is checked with its own module.
+			if tn := inaccessible(p.Type, out); tn != nil {
+				diags.Errorf(p.Pos, "//newman:bind on %s names %s, which uses %s.%s, unexported in package %s",
+					p.Name(), p.TypeString(), tn.Pkg().Name(), tn.Name(), tn.Pkg().Path())
+			}
+			continue
 		}
 		fpkg := p.Func.Pkg()
 		if fpkg.Path() != out.Path() {
@@ -36,8 +46,19 @@ func CheckAccess(prog *Program, out *types.Package) (diags diag.List) {
 			diags.Errorf(p.Pos, "constructor %s returns %s, which uses %s.%s, unexported in package %s",
 				p.Name(), p.TypeString(), tn.Pkg().Name(), tn.Name(), tn.Pkg().Path())
 		}
+		checkCollections(p.Package, p.Params, p.DepTypes, p.Name(), out, &diags)
+		for i, v := range p.Params {
+			if p.Args == nil || !p.Args[i] {
+				continue
+			}
+			if tn := inaccessible(v.Type(), out); tn != nil {
+				diags.Errorf(p.Package.Fset.Position(v.Pos()), "parameter %s of %s, marked with //newman:arg, has type %s, which uses %s.%s, unexported in package %s",
+					v.Name(), p.Name(), TypeString(v.Type()), tn.Pkg().Name(), tn.Name(), tn.Pkg().Path())
+			}
+		}
 	}
 	if app := prog.Application; app != nil {
+		checkCollections(app.Package, app.Params, app.DepTypes, ApplicationName, out, &diags)
 		for _, v := range app.Params {
 			if tn := inaccessible(v.Type(), out); tn != nil {
 				diags.Errorf(app.Package.Fset.Position(v.Pos()), "parameter %s of %s has type %s, which uses %s.%s, unexported in package %s",
@@ -46,6 +67,21 @@ func CheckAccess(prog *Program, out *types.Package) (diags diag.List) {
 		}
 	}
 	return diags
+}
+
+// checkCollections reports parameters that collect every module of a type
+// that package out cannot spell: generated code writes newman.All[T] for them.
+// Other parameters need a module, whose type is checked with it.
+func checkCollections(pkg *packages.Package, params []*types.Var, needs []types.Type, consumer string, out *types.Package, diags *diag.List) {
+	for i, v := range params {
+		if _, isAll := CollectedType(needs[i]); !isAll {
+			continue
+		}
+		if tn := inaccessible(needs[i], out); tn != nil {
+			diags.Errorf(pkg.Fset.Position(v.Pos()), "parameter %s of %s needs %s, which uses %s.%s, unexported in package %s",
+				v.Name(), consumer, TypeString(needs[i]), tn.Pkg().Name(), tn.Name(), tn.Pkg().Path())
+		}
+	}
 }
 
 // inaccessible returns the first type name inside t that cannot be referred

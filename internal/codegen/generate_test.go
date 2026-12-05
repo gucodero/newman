@@ -215,3 +215,50 @@ func TestReplace(t *testing.T) {
 		t.Errorf("AFactory must empty Svc and only Svc:\n%s", body)
 	}
 }
+
+// TestExtras checks the code of //newman:eager, //newman:bind, //newman:arg
+// and newman.All, in the codegen package, for coverage.
+func TestExtras(t *testing.T) {
+	for fixture, wants := range map[string][]string{
+		"eager": {
+			"// those marked with //newman:eager, which it builds first, dependencies\n// first.",
+			"if _, err := m.configSingleton(); err != nil {\n\t\treturn err\n\t}",
+		},
+		"bind": {
+			"sqlStoreSingletonAsStore func() (Store, error)",
+			"// sqlStoreSingletonAsStore provides Store (singleton), bound by //newman:bind\n// on main.NewSQLStoreSingleton: the value of sqlStoreSingleton.",
+			"if p0 := m.replacements; p0 != nil && p0.sqlStoreSingletonAsStore != nil {\n\t\treturn p0.sqlStoreSingletonAsStore()\n\t}\n\treturn m.sqlStoreSingleton()",
+			"m.replacements.sqlStoreSingletonAsStore = func() (Store, error) { return v, nil }",
+			"func (r newmanReplacer) MemStoreFactoryAsStore(v func() (Store, error)) {",
+			// Closed once, through the constructor's module.
+			"if p0, p1 := m.sqlStoreSingletonLazy.Reset(); p1 && p0 != nil {",
+		},
+		"args": {
+			"reportFactory func(UserID, Region) (*Report, error)",
+			"// Its parameters are the //newman:arg parameters of the constructor.",
+			// It inlines the clock factory, so replacements use its build
+			// method, with the arguments.
+			"return m.buildReportFactory(a0, a1)",
+			"func (m *newmanModules) buildReportFactory(a0 UserID, a1 Region) (out *Report, err error) {",
+			"func (m *newmanModules) formalGreetingFactory(a0 string) (out Greeting, err error) {",
+			`newman.BindNamed[newman.Provider1[string, Greeting]](m.container, "formal", newman.ScopeFactory, func() (newman.Provider1[string, Greeting], error) { return m.formalGreetingFactory, nil })`,
+		},
+		"collections": {
+			"// allRoute provides newman.All[Route] (factory): every module of type Route.",
+			"p1, err := m.adminRouteFactory()",
+			"return NewSitemapSingleton(p0), nil",
+		},
+		"scopeextras": {
+			"func (s *newmanScope) allStep() (out newman.All[Step], err error) {\n\tp0, err := s.txScopedAsStep()",
+			"if p0 := newmanInstance.replacements; p0 != nil && p0.txScopedAsStep != nil {",
+			"func (s *newmanScope) reportFactory(a0 int) (out *Report, err error) {",
+		},
+	} {
+		src := regexp.MustCompile(`([^\s]) +`).ReplaceAllString(string(generate(t, fixture)), "$1 ")
+		for _, want := range wants {
+			if !strings.Contains(src, want) {
+				t.Errorf("%s: generated code misses %q:\n%s", fixture, want, src)
+			}
+		}
+	}
+}

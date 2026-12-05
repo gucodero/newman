@@ -16,9 +16,16 @@ Inyector de dependencias para Go basado en **convención de nombres** y
 - Con **scopes**, un valor puede ser uno por petición (la transacción, el
   usuario autenticado) y compartirse dentro de ella; newman valida al generar
   que ningún singleton dependa de él y lo cierra al terminar la petición.
+- Un **provider con argumentos** (`newman.Provider1[UserID, *Report]`)
+  construye una factory que además necesita un dato de runtime, como el
+  usuario de la petición (`//newman:arg user`).
 - Un tipo puede tener **varias instancias**: una por defecto y otras con un
   identificador (`//newman:named replica`), que los consumidores eligen con
-  `//newman:inject db=replica`.
+  `//newman:inject db=replica`. **`newman.All[T]`** las recibe todas: rutas,
+  health checks, plugins.
+- **`//newman:bind Store`** hace que un constructor que devuelve `*SQLStore`
+  provea también la interfaz `Store`, y **`//newman:eager`** construye un
+  singleton al arrancar, para fallar al inicio y no en la primera petición.
 - Para lo que se decide en runtime (elegir una instancia según la
   configuración, introspección, registro a mano) existe además un
   [container](#el-container-en-runtime) con `newman.Resolve[T]`. Si no lo usas,
@@ -46,9 +53,13 @@ func main() {
 - [Inicio rápido](#inicio-rápido)
 - [Convenciones](#convenciones)
 - [Factory vs Singleton](#factory-vs-singleton)
+- [Singletons al arrancar: //newman:eager](#singletons-al-arrancar-newmaneager)
 - [Providers: resolver cuando se necesita](#providers-resolver-cuando-se-necesita)
+- [Providers con argumentos: //newman:arg](#providers-con-argumentos-newmanarg)
 - [Scopes: valores por petición](#scopes-valores-por-petición)
 - [Varias instancias del mismo tipo](#varias-instancias-del-mismo-tipo)
+- [Colecciones: newman.All](#colecciones-newmanall)
+- [Enlazar interfaces: //newman:bind](#enlazar-interfaces-newmanbind)
 - [Entry point: NewmanApplication y runApp](#entry-point-newmanapplication-y-runapp)
 - [Cierre de singletons](#cierre-de-singletons)
 - [Reemplazar módulos en pruebas](#reemplazar-módulos-en-pruebas)
@@ -147,6 +158,10 @@ del código y vuelve a ejecutar `go generate` cada vez que cambies un constructo
 | Dependencias | Los parámetros del constructor; cada uno recibe el proveedor **por defecto** de su tipo (como máximo uno por tipo) o el que elija `//newman:inject` |
 | Instancias con identificador | `//newman:named <id>` encima del constructor: cero o más por tipo (ver [Varias instancias del mismo tipo](#varias-instancias-del-mismo-tipo)) |
 | Provider | Un parámetro `newman.Provider[T]` depende de `T`, pero recibe una función que lo resuelve al llamarla (ver [Providers](#providers-resolver-cuando-se-necesita)) |
+| Argumentos de runtime | `//newman:arg <parámetro>...` sobre una factory; se recibe con `newman.Provider1[A, T]`, `Provider2` o `Provider3` (ver [Providers con argumentos](#providers-con-argumentos-newmanarg)) |
+| Colección | Un parámetro `newman.All[T]` recibe todos los módulos de `T` (ver [Colecciones](#colecciones-newmanall)) |
+| Interfaz enlazada | `//newman:bind <Interfaz>...` encima del constructor: provee también la interfaz (ver [Enlazar interfaces](#enlazar-interfaces-newmanbind)) |
+| Al arrancar | `//newman:eager` encima de un singleton: `runApp` lo construye antes de llamar a tu aplicación |
 | Entry point | `func NewmanApplication(deps...)` o `func NewmanApplication(deps...) error` |
 | Valores de un scope | `func NewmanScope(valores...)`, opcional |
 
@@ -176,7 +191,8 @@ HTTP), lazy y compartido dentro del scope como un singleton. Ver
 [Scopes](#scopes-valores-por-petición).
 
 Nada se construye al arrancar: cada módulo se construye la primera vez que
-alguien lo pide.
+alguien lo pide, salvo los singletons marcados con
+[`//newman:eager`](#singletons-al-arrancar-newmaneager).
 Un singleton que depende de una factory recibe **una** instancia de esa factory
 para toda su vida; newman lo avisa con un *warning* (dependencia cautiva):
 
@@ -188,7 +204,30 @@ main.go:9:6: newman: warning: singleton main.NewCacheSingleton depends on factor
 Si el singleton necesita un valor nuevo cada vez, pide un
 [`newman.Provider`](#providers-resolver-cuando-se-necesita) de la factory.
 
-## Providers: resolver cuando se necesita
+## Singletons al arrancar: //newman:eager
+
+Un singleton lazy que falla (la configuración es inválida, la base de datos no
+responde) falla en la primera petición que lo usa. Con `//newman:eager`,
+`runApp` lo construye **antes** de llamar a `NewmanApplication`, así que el
+programa falla al arrancar:
+
+```go
+//newman:eager
+func NewConfigSingleton() (*Config, error)
+
+//newman:eager
+func NewDBSingleton(cfg *Config) (*sql.DB, error)
+```
+
+- `runApp` construye los singletons eager en orden de dependencias, aunque
+  `NewmanApplication` no los reciba, y devuelve el primer error sin llamar a
+  tu aplicación. Los que alcanzó a construir se
+  [cierran](#cierre-de-singletons) igual.
+- Sólo va sobre singletons: una factory o un módulo scoped no tienen un único
+  valor que construir al inicio.
+- Sólo actúa en `runApp`: sin `NewmanApplication`, newman avisa que la
+  directiva no tiene efecto. `newmanContainer()` sigue siendo lazy.
+
 
 Un parámetro de tipo `newman.Provider[T]` depende de `T`, pero en vez del
 valor recibe una función `func() (T, error)` que resuelve el módulo cada vez
@@ -244,6 +283,45 @@ Reglas:
   lo recibe construiría el ciclo de todas formas.
 - En el grafo DOT (`-dot`), las dependencias a través de un provider se
   dibujan punteadas.
+
+## Providers con argumentos: //newman:arg
+
+A veces una factory necesita, además de sus dependencias, un dato que sólo se
+conoce en runtime: el usuario de la petición, una página, una región. Marca
+esos parámetros con `//newman:arg`, y quien la use recibe un
+`newman.Provider1[A, T]` que los toma como argumentos (*assisted injection*):
+
+```go
+//newman:arg user
+func NewReportFactory(db *sql.DB, user UserID, log *Logger) (*Report, error)
+
+type Handler struct {
+	newReport newman.Provider1[UserID, *Report]
+}
+
+func NewHandlerSingleton(newReport newman.Provider1[UserID, *Report]) *Handler
+
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	report, err := h.newReport(userFrom(r)) // db y log los resuelve newman
+	...
+}
+```
+
+- `Provider1[A, T]`, `Provider2[A, B, T]` y `Provider3[A, B, C, T]` son
+  `func(A...) (T, error)`. Los argumentos van en el orden de los parámetros del
+  constructor y sus tipos tienen que coincidir exactamente; para más de tres,
+  agrúpalos en un struct.
+- Un módulo con argumentos sólo se recibe con el provider que los toma:
+  pedirlo como `*Report` o como `newman.Provider[*Report]` es un error al
+  generar, que indica el tipo correcto.
+- `//newman:arg` sólo va sobre factories (un singleton o un módulo scoped se
+  construyen una vez y no pueden recibir argumentos por llamada). No se
+  combina con `//newman:inject` sobre el mismo parámetro ni con
+  `//newman:bind`.
+- El container guarda el provider, no el módulo:
+  `newman.Resolve[newman.Provider1[UserID, *Report]](c)`.
+- En pruebas se reemplaza con una función con los mismos argumentos:
+  `newmanReplace(t).ReportFactory(func(u UserID) (*Report, error) { ... })`.
 
 ## Scopes: valores por petición
 
@@ -397,6 +475,69 @@ También: identificadores duplicados o inválidos, directivas mal formadas,
 `// newman:named` con espacio (Go no lo trata como directiva) y directivas
 sobre funciones que no son constructores.
 
+## Colecciones: newman.All
+
+Un parámetro `newman.All[T]` recibe **todos** los módulos de tipo `T`: el
+módulo por defecto, si hay, y después los que tienen identificador, ordenados
+por identificador. Sirve para rutas, health checks, middlewares o plugins que
+cada paquete declara por su cuenta:
+
+```go
+//newman:named users
+func NewUsersRouteSingleton(svc *user.Service) Route
+
+//newman:named orders
+func NewOrdersRouteSingleton(svc *order.Service) Route
+
+func NewRouterSingleton(routes newman.All[Route]) *Router   // [orders, users]
+```
+
+- `newman.All[T]` es un `[]T`: se recorre, se indexa y se le pide `len` como
+  a cualquier slice.
+- Cada elemento se obtiene como si se recibiera solo: una factory construye un
+  valor nuevo y un singleton da su instancia. Los módulos que agrega
+  [`//newman:bind`](#enlazar-interfaces-newmanbind) también cuentan, así que
+  `All[Store]` incluye los stores que devuelven un tipo concreto.
+- Si ningún módulo provee `T`, la colección queda vacía y newman lo avisa con
+  un *warning*. Si un singleton recibe una colección con factories, el aviso
+  de dependencia cautiva lo dice.
+- `newman.Provider[newman.All[T]]` vuelve a reunir los módulos en cada
+  llamada, y `newman.Resolve[newman.All[T]](c)` funciona en el container.
+- Una colección con un módulo scoped vive en el scope, como cualquier factory
+  que dependa de él.
+- No admite `//newman:inject` (no hay un módulo que elegir), un constructor no
+  puede devolver un `newman.All`, y un módulo con
+  [argumentos](#providers-con-argumentos-newmanarg) no puede estar en una
+  colección.
+
+## Enlazar interfaces: //newman:bind
+
+La clave de un módulo es su tipo exacto: si un consumidor pide `Store`, algún
+constructor tiene que proveer `Store`. Con `//newman:bind`, un constructor que
+devuelve el tipo concreto provee **también** la interfaz:
+
+```go
+//newman:bind Store
+//newman:bind io.Closer
+func NewSQLStoreSingleton(db *sql.DB) *SQLStore
+
+func NewServiceFactory(s Store) *Service   // recibe el mismo *SQLStore
+```
+
+- La interfaz se escribe como en el archivo del constructor (`Store`,
+  `io.Closer`, `repo.Reader[User]` sin espacios), y el tipo devuelto tiene que
+  implementarla; si no, el error dice qué método falta. Se pueden poner varias
+  en una línea o en varias líneas.
+- El módulo de la interfaz tiene el alcance y el identificador del
+  constructor y entrega su valor: para un singleton, `*SQLStore`, `Store` e
+  `io.Closer` son la misma instancia, que se cierra una sola vez.
+- En el container queda registrado con su propio tipo
+  (`newman.Resolve[Store](c)`) y en pruebas se reemplaza por separado:
+  `newmanReplace(t).SQLStoreSingletonAsStore(fake)`. Reemplazar
+  `SQLStoreSingleton` también llega a quienes piden `Store`.
+- Si un consumidor pide una interfaz que nadie provee, el error sugiere la
+  directiva: `add //newman:bind Store above it`.
+
 ## Entry point: NewmanApplication y runApp
 
 newman genera `runApp` en el paquete donde está declarado `NewmanApplication`.
@@ -422,8 +563,9 @@ err := runApp(func(srv *http.Server, r *service.Report) error {
 })
 ```
 
-Antes de devolver, `runApp` [cierra los singletons](#cierre-de-singletons) que
-tengan un método `Close`.
+Antes de resolver los parámetros construye los singletons marcados con
+[`//newman:eager`](#singletons-al-arrancar-newmaneager), y antes de devolver
+[cierra los singletons](#cierre-de-singletons) que tengan un método `Close`.
 
 ## Cierre de singletons
 
@@ -495,6 +637,11 @@ func TestReport(t *testing.T) {
   real ya estaba construido, lo cierra al reemplazarlo.
 - **Se restaura solo**: con `t.Cleanup`, al terminar el test (o el subtest)
   vuelven los módulos reales.
+- **Directivas**: una factory con [argumentos](#providers-con-argumentos-newmanarg)
+  se reemplaza con una función que los recibe, y la interfaz de un
+  [`//newman:bind`](#enlazar-interfaces-newmanbind) tiene su propio método
+  (`SQLStoreSingletonAsStore`). Una [colección](#colecciones-newmanall) no:
+  se reemplazan sus módulos.
 - **Sin costo en producción**: un singleton reemplazado se guarda en su slot
   lazy, así que leerlo cuesta lo mismo; una factory revisa un puntero que fuera
   de los tests es `nil`. El código generado no importa `testing`: acepta
@@ -525,7 +672,7 @@ confusión entre `T` y `*T`):
 
 ```
 main.go:17:24: newman: no provider for main.Store, required by parameter s of main.NewServiceFactory
-	hint: main.NewSQLStoreSingleton provides *main.SQLStore, which implements main.Store; make it return main.Store to bind it
+	hint: main.NewSQLStoreSingleton provides *main.SQLStore, which implements main.Store; add //newman:bind Store above it
 	declare a constructor New<Name>Factory or New<Name>Singleton that returns main.Store
 main.go:17:33: newman: no provider for *main.Config, required by parameter c of main.NewServiceFactory
 	hint: main.NewConfigSingleton provides main.Config; did you mean that type?
@@ -555,6 +702,20 @@ main.go:20:6: newman: NewmanApplication must return nothing or error; it returns
 ```
 main.go:14:6: newman: NewmanScope must return nothing; it returns int
 main.go:14:21: newman: parameters a and b of NewmanScope have the same type context.Context; give each value its own type (type RequestID string)
+```
+
+**Directivas y tipos de newman**: `//newman:eager` fuera de un singleton,
+`//newman:arg` fuera de una factory o con un parámetro que no existe,
+`//newman:bind` con algo que no es una interfaz o que el constructor no
+implementa, un módulo con argumentos pedido sin su provider, una colección con
+`//newman:inject` y constructores que devuelven un provider o un `newman.All`:
+
+```
+main.go:18:20: newman: parameter r of main.NewASingleton cannot receive *main.Report (main.NewReportFactory, factory): its constructor takes arguments (main.ID)
+	declare it as newman.Provider1[main.ID, *main.Report] and call it with them
+main.go:25:1: newman: //newman:bind Putter: main.NewESingleton returns main.T, which does not implement main.Putter
+	missing method Put
+main.go:59:35: newman: warning: newman.All[main.Plugin] is empty: no module provides main.Plugin
 ```
 
 Otros: constructores o tipos no exportados de otros paquetes, constructores en
@@ -686,6 +847,12 @@ func (m *newmanModules) userServiceFactory() (out *UserService, err error) {
   para que el código no crezca sin control. Mientras haya
   [módulos reemplazados](#reemplazar-módulos-en-pruebas) llama a los métodos,
   para que los reemplazos lleguen a todas partes.
+- Un módulo de [`//newman:bind`](#enlazar-interfaces-newmanbind) es un método
+  más (`sqlStoreSingletonAsStore`) que devuelve el valor del módulo del
+  constructor; una [colección](#colecciones-newmanall) es un método
+  (`allRoute`) que llama al de cada módulo; y una factory con
+  [argumentos](#providers-con-argumentos-newmanarg) es un método que los
+  recibe (`reportFactory(a0 UserID)`), que es lo que recibe su provider.
 - Los módulos que viven en un scope son métodos de `*newmanScope`, que guarda
   los valores de `NewmanScope` y un `newman.Lazy` por módulo scoped; llegan a
   los demás módulos a través de `newmanInstance`.
@@ -794,12 +961,15 @@ identificador de un tipo, provoca `panic`.
 
 - **Un proveedor por defecto por tipo exacto**, más los que tengan
   identificador. No hay *auto-binding* de interfaces: si un consumidor pide
-  `Store`, algún constructor debe devolver `Store`. Los hints de error te dicen
-  qué implementación existe.
+  `Store`, algún constructor debe devolver `Store` o declararlo con
+  `//newman:bind Store`. Los hints de error te dicen qué implementación existe.
 - Para dos valores del mismo tipo (p. ej. dos `string` o dos `*sql.DB`), usa
   identificadores (`//newman:named`) o tipos distintos (`type DSN string`).
 - Sin constructores genéricos ni variádicos.
-- Un constructor no puede devolver un `newman.Provider[T]`.
+- Un constructor no puede devolver un `newman.Provider[T]` (ni
+  `Provider1`…`Provider3`) ni un `newman.All[T]`.
+- `//newman:arg` admite hasta tres parámetros, y `//newman:bind`, interfaces
+  escritas sin espacios.
 - newman solo llama a `Close() error` o `Close()` de los singletons, y además
   a `Close(error) error` o `Close(error)` de los módulos scoped; un cierre con
   otra forma (con un `context.Context`, por ejemplo) lo haces tú.
@@ -819,7 +989,7 @@ identificador de un tipo, provoca `panic`.
 ## Arquitectura
 
 ```
-newman/                 runtime (sólo stdlib): Container, Lazy[T], Bind, Resolve[T], Provider[T], BuildError, CloseError
+newman/                 runtime (sólo stdlib): Container, Lazy[T], Bind, Resolve[T], Provider[T], Provider1..3, All[T], BuildError, CloseError
 cmd/newman/             CLI usada desde //go:generate
 internal/analysis/      paso 1: go/packages + go/types → constructores, NewmanApplication y NewmanScope
 internal/depgraph/      paso 2: DAG con github.com/dominikbraun/graph (PreventCycles,
@@ -843,7 +1013,8 @@ examples/               ejemplos ejecutables
   no exportados, dos aplicaciones, identificadores reservados, archivo generado
   obsoleto, colisiones de imports, dependencia cautiva, instancias con
   identificador, directivas mal escritas, providers, factories en línea,
-  cierre, reemplazos y scopes).
+  cierre, reemplazos, scopes, singletons eager, interfaces enlazadas,
+  providers con argumentos y colecciones).
 
 ```sh
 go generate ./examples/...     # regenera los ejemplos
