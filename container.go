@@ -42,8 +42,9 @@ func (s Scope) String() string {
 	}
 }
 
-// ErrNotRegistered is returned (wrapped) by [Resolve] when no module has been
-// registered for the requested type. Use [errors.Is] to test for it.
+// ErrNotRegistered is returned (wrapped) by [Resolve] and [ResolveNamed] when
+// no module has been registered for the requested type, or for the requested
+// type and name. Use [errors.Is] to test for it.
 var ErrNotRegistered = errors.New("newman: no module registered for type")
 
 // BuildError reports that a constructor returned an error while a module was
@@ -65,10 +66,10 @@ func (e *BuildError) Error() string {
 // Unwrap returns the constructor's original error.
 func (e *BuildError) Unwrap() error { return e.Err }
 
-// CloseError reports that the Close method of a singleton returned an error
-// while generated code was closing the modules, when runApp returns or in
-// newmanClose. Every Close runs even if another one fails, and the errors are
-// joined with [errors.Join].
+// CloseError reports that the Close method of a module returned an error
+// while generated code was closing it: a singleton, when runApp returns or in
+// newmanClose, or a scoped module, in the End of its scope. Every Close runs
+// even if another one fails, and the errors are joined with [errors.Join].
 type CloseError struct {
 	// Constructor is the qualified name of the constructor that built the
 	// closed value, e.g. "database.NewConnectionSingleton".
@@ -184,8 +185,9 @@ func (c *Container) Types() []reflect.Type {
 // [RegisterSingleton].
 //
 // T may be an interface type. Bind panics if provide is nil, if scope is not
-// a known Scope, or if T already has a default module: a type has at most one
-// default provider, mirroring the generator's rules.
+// ScopeFactory or ScopeSingleton (a Container cannot hold scoped modules), or
+// if T already has a default module: a type has at most one default provider,
+// mirroring the generator's rules.
 func Bind[T any](c *Container, scope Scope, provide func() (T, error)) {
 	c.bind(reflect.TypeFor[T](), "", scope, provide, provide == nil)
 }
@@ -193,8 +195,9 @@ func Bind[T any](c *Container, scope Scope, provide func() (T, error)) {
 // BindNamed is like [Bind] for the module of type T identified by name. The
 // generated code uses it for constructors marked with //newman:named.
 //
-// It panics if name is empty, if provide is nil, if scope is not a known
-// Scope, or if T already has a module with that name.
+// It panics if name is empty, if provide is nil, if scope is not ScopeFactory
+// or ScopeSingleton (a Container cannot hold scoped modules), or if T already
+// has a module with that name.
 func BindNamed[T any](c *Container, name string, scope Scope, provide func() (T, error)) {
 	typ := reflect.TypeFor[T]()
 	if name == "" {

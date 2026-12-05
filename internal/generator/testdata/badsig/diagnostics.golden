@@ -1,0 +1,6 @@
+main.go:5:6: newman: constructor main.NewVariadicFactory must not be variadic
+main.go:7:6: newman: constructor main.NewGenericSingleton must not be generic
+main.go:9:6: newman: constructor main.NewNothingFactory must return T or (T, error); it returns nothing
+main.go:11:6: newman: constructor main.NewTwoValuesSingleton must return T or (T, error); it returns (*main.T, *main.T)
+main.go:13:6: newman: constructor main.NewOnlyErrorFactory must return T or (T, error); it returns error
+main.go:20:6: newman: NewmanApplication must return nothing or error; it returns int

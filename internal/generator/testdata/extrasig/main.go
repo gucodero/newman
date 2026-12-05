@@ -59,3 +59,27 @@ func NewmanApplication(x int) {}
 
 //newman:bind Getter
 func NewOSingleton() Getter { return T{} }
+
+// More misuses of //newman:arg and //newman:bind. They go after everything
+// else, because the tests check the positions of the ones above.
+
+type P struct{}
+type Q struct{}
+type R struct{}
+type S struct{}
+
+//newman:arg x x
+func NewPFactory(x int) P { return P{} }
+
+type Box[X any] interface{ Get() X }
+
+//newman:bind Box
+func NewQSingleton() Q { return Q{} }
+
+//newman:bind NewPFactory
+func NewRSingleton() R { return R{} }
+
+func (*S) Get() string { return "" }
+
+//newman:bind Getter
+func NewSSingleton() S { return S{} }

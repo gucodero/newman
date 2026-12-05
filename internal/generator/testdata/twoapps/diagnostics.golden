@@ -1,0 +1,3 @@
+one/one.go:3:6: newman: NewmanApplication is declared in 2 packages; exactly one is allowed
+	declared at one/one.go:3:6 (package github.com/gucodero/newman/internal/generator/testdata/twoapps/one)
+	declared at two/two.go:3:6 (package github.com/gucodero/newman/internal/generator/testdata/twoapps/two)

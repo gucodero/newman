@@ -319,3 +319,22 @@ func TestExtraErrors(t *testing.T) {
 		t.Errorf("a collection is hinted as a constructor to bind:\n%s", out)
 	}
 }
+
+// TestCycleReportedOnce checks that a cycle reachable through two parallel
+// edges (a constructor taking the same type twice) is reported only once.
+func TestCycleReportedOnce(t *testing.T) {
+	g, diags := build(t, "cycledup")
+	if g != nil {
+		t.Fatal("expected failure")
+	}
+	errs := diags.Errors()
+	if len(errs) != 1 {
+		t.Fatalf("want exactly one error diagnostic, got %d:\n%s", len(errs), diags)
+	}
+	if errs[0].Message != "circular dependency detected" {
+		t.Errorf("message = %q", errs[0].Message)
+	}
+	if n := strings.Count(diags.Error(), "circular dependency detected"); n != 1 {
+		t.Errorf("the cycle is reported %d times, want 1:\n%s", n, diags)
+	}
+}

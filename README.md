@@ -228,6 +228,7 @@ func NewDBSingleton(cfg *Config) (*sql.DB, error)
 - Sólo actúa en `runApp`: sin `NewmanApplication`, newman avisa que la
   directiva no tiene efecto. `newmanContainer()` sigue siendo lazy.
 
+## Providers: resolver cuando se necesita
 
 Un parámetro de tipo `newman.Provider[T]` depende de `T`, pero en vez del
 valor recibe una función `func() (T, error)` que resuelve el módulo cada vez
@@ -282,7 +283,7 @@ Reglas:
 - Un provider cuenta para detectar ciclos: llamarlo desde el constructor que
   lo recibe construiría el ciclo de todas formas.
 - En el grafo DOT (`-dot`), las dependencias a través de un provider se
-  dibujan punteadas.
+  dibujan con línea discontinua y la etiqueta `Provider`.
 
 ## Providers con argumentos: //newman:arg
 
@@ -364,8 +365,8 @@ func serveCheckout(w http.ResponseWriter, r *http.Request) {
 - **`NewmanScope`**: cada parámetro es un valor que recibe el scope al empezar
   y que cualquier constructor puede pedir como dependencia. Su cuerpo no se
   usa. Es opcional (sin él, `newmanBeginScope()` no recibe nada) y va en el
-  paquete de `NewmanApplication`. Cada parámetro necesita su propio tipo
-  (`type RequestID string`).
+  paquete que recibe el archivo generado (el de `NewmanApplication`, o el de
+  `-out`). Cada parámetro necesita su propio tipo (`type RequestID string`).
 - **Factories en el scope**: una factory que depende de algo scoped, directa o
   indirectamente, también vive en el scope. Sigue creando un valor nuevo en
   cada resolución, pero con los valores scoped de ese scope.
@@ -502,7 +503,10 @@ func NewRouterSingleton(routes newman.All[Route]) *Router   // [orders, users]
   un *warning*. Si un singleton recibe una colección con factories, el aviso
   de dependencia cautiva lo dice.
 - `newman.Provider[newman.All[T]]` vuelve a reunir los módulos en cada
-  llamada, y `newman.Resolve[newman.All[T]](c)` funciona en el container.
+  llamada, y `newman.Resolve[newman.All[T]](c)` funciona en el container si
+  algún constructor o `NewmanApplication` recibe `newman.All[T]`
+  (directamente o como `newman.Provider[newman.All[T]]`); si nadie la pide,
+  `Resolve` devuelve `ErrNotRegistered`.
 - Una colección con un módulo scoped vive en el scope, como cualquier factory
   que dependa de él.
 - No admite `//newman:inject` (no hay un módulo que elegir), un constructor no
@@ -768,9 +772,17 @@ newman: newman_gen.go is out of date; run go generate
 
 - `packages` son patrones de `go list` (`./...`, `./cmd/api`, ...); por defecto `.`.
 - Sin `NewmanApplication` debes indicar `-out` dentro de uno de los paquetes
-  analizados; entonces sólo se genera el container (sin `runApp`).
+  analizados; entonces se genera todo menos `runApp`: el container,
+  `newmanReplace` y, cuando corresponde, `newmanClose` (si algún singleton
+  tiene `Close`) y `newmanBeginScope` (si hay scopes; `NewmanScope` va
+  entonces en el paquete de `-out`). `//newman:eager` no tiene efecto ahí y
+  newman lo avisa.
 - Visualizar el grafo: `newman -dot graph.dot ./... && dot -Tsvg graph.dot > graph.svg`
-  (singletons en caja gruesa, factories en caja punteada).
+  (singletons en caja gruesa, factories en caja discontinua, módulos scoped
+  en caja redondeada, colecciones `newman.All` en caja 3D, valores de
+  `NewmanScope` en óvalo, `NewmanApplication` en doble octágono; las aristas a
+  través de un provider van discontinuas con la etiqueta `Provider` y las de
+  `//newman:bind`, punteadas con la etiqueta `bind`).
 
 ## El código generado
 
@@ -787,8 +799,10 @@ type newmanModules struct {
 	configSingletonLazy         newman.Lazy[*Config]
 	loggerSingletonLazy         newman.Lazy[Logger]
 	userRepositorySingletonLazy newman.Lazy[*UserRepository]
-	containerOnce               sync.Once
-	container                   *newman.Container
+	// nil fuera de los tests; ver newmanReplace
+	replacements  *newmanReplacements
+	containerOnce sync.Once
+	container     *newman.Container
 }
 
 // Su valor cero ya sirve: runApp no reserva memoria ni sincroniza nada.
@@ -826,6 +840,11 @@ func (m *newmanModules) userRepositorySingleton() (*UserRepository, error) {
 
 // factory: se construye en cada llamada
 func (m *newmanModules) userServiceFactory() (out *UserService, err error) {
+	if p0 := m.replacements; p0 != nil {
+		if p0.userServiceFactory != nil {
+			return p0.userServiceFactory()
+		}
+	}
 	p0, err := m.userRepositorySingleton()
 	if err != nil {
 		return out, err
@@ -973,8 +992,9 @@ identificador de un tipo, provoca `panic`.
 - newman solo llama a `Close() error` o `Close()` de los singletons, y además
   a `Close(error) error` o `Close(error)` de los módulos scoped; un cierre con
   otra forma (con un `context.Context`, por ejemplo) lo haces tú.
-- `NewmanScope` va en el paquete de `NewmanApplication`, y sus parámetros
-  tienen tipos distintos entre sí.
+- `NewmanScope` va en el paquete que recibe el archivo generado (el de
+  `NewmanApplication`, o el de `-out`), y sus parámetros tienen tipos
+  distintos entre sí.
 - `runApp` y `newmanContainer` son no exportados y viven en el paquete de
   `NewmanApplication` (normalmente `main`). Los otros paquetes reciben sus
   dependencias, o un `newman.Provider`, como parámetros del constructor; si

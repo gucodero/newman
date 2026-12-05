@@ -1,0 +1,5 @@
+dep/dep.go:9:6: newman: constructor dep.newVisibleSingleton is unexported and cannot be called from package github.com/gucodero/newman/internal/generator/testdata/unexported; export it or move it to that package
+dep/dep.go:11:6: newman: constructor dep.NewHiddenFactory returns *dep.hidden, which uses dep.hidden, unexported in package github.com/gucodero/newman/internal/generator/testdata/unexported/dep
+dep/dep.go:25:1: newman: //newman:bind on dep.NewStoreSingleton names dep.getter, which uses dep.getter, unexported in package github.com/gucodero/newman/internal/generator/testdata/unexported/dep
+dep/dep.go:35:23: newman: parameter k of dep.NewReportFactory, marked with //newman:arg, has type dep.key, which uses dep.key, unexported in package github.com/gucodero/newman/internal/generator/testdata/unexported/dep
+dep/dep.go:40:25: newman: parameter all of dep.NewRouterSingleton needs newman.All[dep.getter], which uses dep.getter, unexported in package github.com/gucodero/newman/internal/generator/testdata/unexported/dep

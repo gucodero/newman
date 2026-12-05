@@ -2,10 +2,12 @@ package codegen
 
 import (
 	"bytes"
+	"go/ast"
 	"go/parser"
 	"go/token"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -32,6 +34,12 @@ func generate(t *testing.T, fixture string) []byte {
 	}
 	return src
 }
+
+var alignment = regexp.MustCompile(`([^\s]) +`)
+
+// unaligned undoes the alignment of gofmt, which depends on the other fields
+// and comments around a line.
+func unaligned(src []byte) string { return alignment.ReplaceAllString(string(src), "$1 ") }
 
 func TestGenerateIsDeterministicAndValid(t *testing.T) {
 	a := generate(t, "ok")
@@ -171,7 +179,7 @@ func TestScopes(t *testing.T) {
 		},
 		"scopeonly": {"func newmanBeginScope() *newmanScope {", "// newmanBeginScope begins a scope. It builds nothing"},
 	} {
-		src := regexp.MustCompile(`([^\s]) +`).ReplaceAllString(string(generate(t, fixture)), "$1 ")
+		src := unaligned(generate(t, fixture))
 		for _, want := range wants {
 			if !strings.Contains(src, want) {
 				t.Errorf("%s: generated code misses %q:\n%s", fixture, want, src)
@@ -188,7 +196,7 @@ func TestScopes(t *testing.T) {
 // without inlining; replacer methods are named after the constructor.
 func TestReplace(t *testing.T) {
 	// gofmt aligns struct fields with spaces.
-	src := regexp.MustCompile(`([^\s]) +`).ReplaceAllString(string(generate(t, "replace")), "$1 ")
+	src := unaligned(generate(t, "replace"))
 	for _, want := range []string{
 		"replacements *newmanReplacements",
 		"aFactory func() (*A, error)",
@@ -210,6 +218,9 @@ func TestReplace(t *testing.T) {
 		t.Error("a factory that inlines nothing must not have a build method")
 	}
 	start := strings.Index(src, "func (r newmanReplacer) AFactory(")
+	if start < 0 {
+		t.Fatalf("no AFactory replacer:\n%s", src)
+	}
 	body := src[start : start+strings.Index(src[start:], "\n}\n")]
 	if !strings.Contains(body, "m.svcSingletonLazy.Reset()") || strings.Contains(body, "repoSingletonLazy") {
 		t.Errorf("AFactory must empty Svc and only Svc:\n%s", body)
@@ -254,11 +265,82 @@ func TestExtras(t *testing.T) {
 			"func (s *newmanScope) reportFactory(a0 int) (out *Report, err error) {",
 		},
 	} {
-		src := regexp.MustCompile(`([^\s]) +`).ReplaceAllString(string(generate(t, fixture)), "$1 ")
+		src := unaligned(generate(t, fixture))
 		for _, want := range wants {
 			if !strings.Contains(src, want) {
 				t.Errorf("%s: generated code misses %q:\n%s", fixture, want, src)
 			}
+		}
+	}
+}
+
+// TestLocalsAreReserved checks that every variable that generated functions
+// declare is one that an import cannot be named after: a fixed local, a
+// p<N> or a<N>, or a value of NewmanScope, a parameter of newmanBeginScope
+// that newman names itself. A local missing from the list would only break
+// the code of a user whose package has that name.
+func TestLocalsAreReserved(t *testing.T) {
+	for _, fixture := range []string{"ok", "aliases", "providers", "closers", "inline", "replace", "scopes",
+		"scopenames", "scopeclash", "scopeextras", "eager", "bind", "args", "collections", "named", "names"} {
+		src := generate(t, fixture)
+		file, err := parser.ParseFile(token.NewFileSet(), "newman_gen.go", src, 0)
+		if err != nil {
+			t.Fatalf("%s: %v", fixture, err)
+		}
+		check := func(where string, id *ast.Ident) {
+			if id.Name == "_" || slices.Contains(fixedLocals, id.Name) || isLocalParam(id.Name) {
+				return
+			}
+			t.Errorf("%s: %s declares %s, which imports are not kept from using", fixture, where, id.Name)
+		}
+		fields := func(where string, lists ...*ast.FieldList) {
+			for _, l := range lists {
+				if l == nil {
+					continue
+				}
+				for _, f := range l.List {
+					for _, id := range f.Names {
+						check(where, id)
+					}
+				}
+			}
+		}
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok {
+				continue
+			}
+			where := fn.Name.Name
+			if where == "newmanBeginScope" {
+				fields(where, fn.Type.Results) // its parameters are the values
+			} else {
+				fields(where, fn.Recv, fn.Type.Params, fn.Type.Results)
+			}
+			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				switch n := n.(type) {
+				case *ast.FuncLit:
+					fields(where, n.Type.Params, n.Type.Results)
+				case *ast.AssignStmt:
+					if n.Tok == token.DEFINE {
+						for _, lhs := range n.Lhs {
+							check(where, lhs.(*ast.Ident))
+						}
+					}
+				case *ast.RangeStmt:
+					if n.Tok == token.DEFINE {
+						for _, e := range []ast.Expr{n.Key, n.Value} {
+							if id, ok := e.(*ast.Ident); ok {
+								check(where, id)
+							}
+						}
+					}
+				case *ast.ValueSpec:
+					for _, id := range n.Names {
+						check(where, id)
+					}
+				}
+				return true
+			})
 		}
 	}
 }

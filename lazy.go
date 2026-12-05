@@ -5,8 +5,9 @@ import (
 	"sync/atomic"
 )
 
-// Lazy holds a value that is built on first use and then cached for the rest
-// of the program's life. It backs every singleton module in generated code.
+// Lazy holds a value that is built on first use and then cached until
+// [Lazy.Reset]. It backs every singleton module in generated code and, in
+// each scope, every scoped module.
 //
 // The zero value is ready to use. A Lazy must not be copied after first use.
 //
@@ -75,7 +76,9 @@ func (l *Lazy[T]) getSlow(build func() (T, error)) (T, error) {
 
 // Reset empties the holder and returns the value it held, if any, so that the
 // next [Lazy.Get] builds a new one. Generated code uses it to close singletons
-// and start over once runApp returns.
+// once runApp returns and scoped modules in End, and to drop a replaced
+// singleton and the singletons that kept its value when a test replaces a
+// module or ends.
 //
 // Reset must not run while other goroutines call Get on the same Lazy: a Get
 // already past its fast path could read the value while Reset clears it.

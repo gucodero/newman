@@ -121,3 +121,54 @@ func TestBadFlag(t *testing.T) {
 		}
 	}
 }
+
+// TestDOTWriteError checks that failing to write the -dot file aborts with
+// status 1 before the generated file is written.
+func TestDOTWriteError(t *testing.T) {
+	// Copy the captive fixture into a temporary directory inside the module so
+	// a wrongly written file would not touch testdata.
+	src := filepath.Join("..", "..", "internal", "generator", "testdata", "captive", "main.go")
+	data, err := os.ReadFile(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := os.MkdirTemp(filepath.Join("..", "..", "internal", "generator", "testdata"), "tmp-doterr-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// The parent directory of the DOT file does not exist.
+	dot := filepath.Join(t.TempDir(), "no-existe", "g.dot")
+	chdir(t, dir)
+
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"-dot", dot}, &stdout, &stderr); code != 1 {
+		t.Fatalf("exit code %d, want 1, stderr:\n%s", code, stderr.String())
+	}
+	// The captive fixture also prints a warning, so the message is looked up
+	// at the start of a line rather than at the start of stderr.
+	found := false
+	for _, line := range strings.Split(stderr.String(), "\n") {
+		if strings.HasPrefix(line, "newman: writing DOT graph:") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("stderr has no line starting with %q:\n%s", "newman: writing DOT graph:", stderr.String())
+	}
+	if strings.Contains(stderr.String(), "newman: wrote") {
+		t.Errorf("the generated file is reported as written:\n%s", stderr.String())
+	}
+	if _, err := os.Stat("newman_gen.go"); !os.IsNotExist(err) {
+		t.Errorf("newman_gen.go must not be written when -dot fails (stat: %v)", err)
+	}
+	if _, err := os.Stat(dot); !os.IsNotExist(err) {
+		t.Errorf("the DOT file must not exist (stat: %v)", err)
+	}
+	if stdout.Len() != 0 {
+		t.Errorf("unexpected stdout:\n%s", stdout.String())
+	}
+}

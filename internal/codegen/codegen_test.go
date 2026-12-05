@@ -23,7 +23,10 @@ func TestLowerCamel(t *testing.T) {
 }
 
 func TestIsLocalParam(t *testing.T) {
-	for in, want := range map[string]bool{"p0": true, "p12": true, "p": false, "pkg": false, "px1": false} {
+	for in, want := range map[string]bool{
+		"p0": true, "p12": true, "p": false, "pkg": false, "px1": false,
+		"a0": true, "a12": true, "a": false, "ax1": false, "b0": false, "p-1": false,
+	} {
 		if got := isLocalParam(in); got != want {
 			t.Errorf("isLocalParam(%q) = %v", in, got)
 		}

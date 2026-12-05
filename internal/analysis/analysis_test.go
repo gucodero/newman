@@ -192,13 +192,25 @@ func TestLoadIgnoresStaleGeneratedFile(t *testing.T) {
 	}
 }
 
+// TestLoadNoPackages loads a directory without Go files: the go command
+// matches nothing and reports no error, so Load has to say it.
 func TestLoadNoPackages(t *testing.T) {
-	_, diags, err := Load(Config{Dir: fixture("ok"), Patterns: []string{"./nothing/..."}})
+	prog, diags, err := Load(Config{Dir: fixture("empty"), Patterns: []string{"./..."}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !diags.HasErrors() {
-		t.Fatal("expected a diagnostic")
+	if prog != nil {
+		t.Error("Load returned a program")
+	}
+	if len(diags) != 1 {
+		t.Fatalf("got %d diagnostics, want 1:\n%s", len(diags), diags)
+	}
+	d := diags[0]
+	if d.Severity != diag.Error || d.Pos.IsValid() {
+		t.Errorf("got %+v, want an error without a position", d)
+	}
+	if want := "no packages matched ./..."; d.Message != want {
+		t.Errorf("message %q, want %q", d.Message, want)
 	}
 }
 
@@ -297,7 +309,7 @@ func TestLoadReportsDirectiveErrors(t *testing.T) {
 	for _, d := range diags.Errors() {
 		lines = append(lines, d.Pos.Line)
 	}
-	if fmt.Sprint(lines) != "[10 13 16 19 23 26 29 32]" {
+	if fmt.Sprint(lines) != "[10 13 16 19 23 26 29 32 48 51 55 58 61 64 67 71 74]" {
 		t.Errorf("error lines = %v, want one per bad directive:\n%s", lines, diags)
 	}
 }

@@ -1,0 +1,25 @@
+main.go:13:1: newman: //newman:eager is only allowed on singletons; main.NewAFactory is a factory, which has no single value to build at start-up
+main.go:16:1: newman: //newman:eager takes no arguments
+main.go:19:1: newman: //newman:bind Missing: undefined: Missing
+main.go:22:1: newman: //newman:bind takes interface types; main.T is not an interface
+main.go:25:1: newman: //newman:bind Putter: main.NewESingleton returns main.T, which does not implement main.Putter
+	missing method Put
+main.go:28:1: newman: //newman:bind Getter: main.NewFSingleton is already bound to main.Getter
+main.go:31:1: newman: //newman:arg is only allowed on factories; main.NewGSingleton is a singleton, whose value is built once and cannot take arguments per call
+main.go:34:1: newman: //newman:arg refers to parameter y; constructor main.NewHFactory has no parameter with that name
+main.go:37:1: newman: main.NewIFactory has 4 //newman:arg parameters; at most 3 are allowed: group them in a struct
+main.go:41:1: newman: parameter x is in //newman:arg and in //newman:inject; an argument is not resolved
+main.go:44:1: newman: //newman:arg and //newman:bind cannot be used together on main.NewKFactory; bind the interface in the constructor's result instead
+main.go:48:6: newman: constructor main.NewLFactory must not return newman.All[main.T]: newman collects the modules of a type
+main.go:50:1: newman: //newman:inject all=n: parameter all has type newman.All[main.T], which receives every module of the type, named or not
+main.go:53:6: newman: constructor main.NewNFactory must not return newman.Provider1[int, main.T]: newman creates providers
+	return main.T, and declare a parameter of type newman.Provider1[int, main.T] where it is needed
+main.go:55:1: newman: //newman:eager is not allowed on NewmanApplication: put it on the singletons to build at start-up
+main.go:56:1: newman: //newman:bind is not allowed on NewmanApplication: it is not a module
+main.go:57:1: newman: //newman:arg is not allowed on NewmanApplication: runApp resolves all its parameters
+main.go:60:1: newman: //newman:bind Getter: main.NewOSingleton already returns main.Getter
+main.go:71:1: newman: parameter x appears twice in //newman:arg
+main.go:76:1: newman: //newman:bind Box: generic type without instantiation; write its type arguments, with no spaces
+main.go:79:1: newman: //newman:bind NewPFactory: NewPFactory is not a type
+main.go:84:1: newman: //newman:bind Getter: main.NewSSingleton returns main.S, which does not implement main.Getter
+	method Get has the wrong signature or a pointer receiver

@@ -1,0 +1,1 @@
+main.go:12:1: newman: //newman:inject refers to parameter q; NewmanApplication has parameters a

@@ -2,6 +2,7 @@ package newman_test
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"sync"
@@ -111,34 +112,52 @@ func TestScopeOfAndHas(t *testing.T) {
 }
 
 func TestBindPanics(t *testing.T) {
-	tests := map[string]func(c *newman.Container){
-		"duplicate": func(c *newman.Container) {
-			newman.RegisterFactory(c, newman.Infallible(func() int { return 1 }))
-			newman.RegisterSingleton(c, newman.Infallible(func() int { return 2 }))
+	one := newman.Infallible(func() int { return 1 })
+	tests := map[string]struct {
+		fn   func(c *newman.Container)
+		want string
+	}{
+		"duplicate": {
+			fn: func(c *newman.Container) {
+				newman.RegisterFactory(c, one)
+				newman.RegisterSingleton(c, newman.Infallible(func() int { return 2 }))
+			},
+			want: "newman: int is already registered",
 		},
-		"nil factory":   func(c *newman.Container) { newman.RegisterFactory[int](c, nil) },
-		"nil singleton": func(c *newman.Container) { newman.RegisterSingleton[int](c, nil) },
-		"bad scope":     func(c *newman.Container) { newman.Bind(c, newman.Scope(9), newman.Infallible(func() int { return 1 })) },
-		"scoped": func(c *newman.Container) {
-			newman.Bind(c, newman.ScopeScoped, newman.Infallible(func() int { return 1 }))
+		"nil factory": {
+			fn:   func(c *newman.Container) { newman.RegisterFactory[int](c, nil) },
+			want: "newman: nil provider for int",
+		},
+		"nil singleton": {
+			fn:   func(c *newman.Container) { newman.RegisterSingleton[int](c, nil) },
+			want: "newman: nil provider for int",
+		},
+		"bad scope": {
+			fn:   func(c *newman.Container) { newman.Bind(c, newman.Scope(9), one) },
+			want: "newman: invalid scope 9 for int",
+		},
+		"scoped": {
+			fn:   func(c *newman.Container) { newman.Bind(c, newman.ScopeScoped, one) },
+			want: "newman: a container cannot hold scoped modules (int); they live in the scopes of generated code",
 		},
 	}
-	for name, fn := range tests {
+	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			defer func() {
-				if recover() == nil {
-					t.Fatal("expected panic")
+				if got := fmt.Sprint(recover()); got != tt.want {
+					t.Fatalf("panic = %q, want %q", got, tt.want)
 				}
 			}()
-			fn(newman.NewContainer())
+			tt.fn(newman.NewContainer())
 		})
 	}
 }
 
 func TestMustResolvePanics(t *testing.T) {
 	defer func() {
-		if r := recover(); r == nil {
-			t.Fatal("expected panic")
+		err, ok := recover().(error)
+		if !ok || !errors.Is(err, newman.ErrNotRegistered) {
+			t.Fatalf("panic = %v, want an error wrapping ErrNotRegistered", err)
 		}
 	}()
 	newman.MustResolve[int](newman.NewContainer())
@@ -279,23 +298,42 @@ func TestNamedOnlyType(t *testing.T) {
 
 func TestBindNamedPanics(t *testing.T) {
 	one := newman.Infallible(func() int { return 1 })
-	tests := map[string]func(c *newman.Container){
-		"duplicate name": func(c *newman.Container) {
-			newman.RegisterFactoryNamed(c, "x", one)
-			newman.RegisterSingletonNamed(c, "x", one)
+	tests := map[string]struct {
+		fn   func(c *newman.Container)
+		want string
+	}{
+		"duplicate name": {
+			fn: func(c *newman.Container) {
+				newman.RegisterFactoryNamed(c, "x", one)
+				newman.RegisterSingletonNamed(c, "x", one)
+			},
+			want: `newman: int named "x" is already registered`,
 		},
-		"empty name":    func(c *newman.Container) { newman.BindNamed(c, "", newman.ScopeFactory, one) },
-		"nil singleton": func(c *newman.Container) { newman.RegisterSingletonNamed[int](c, "x", nil) },
-		"bad scope":     func(c *newman.Container) { newman.BindNamed(c, "x", newman.Scope(9), one) },
+		"empty name": {
+			fn:   func(c *newman.Container) { newman.BindNamed(c, "", newman.ScopeFactory, one) },
+			want: "newman: empty name for int; use Bind for the default module",
+		},
+		"nil singleton": {
+			fn:   func(c *newman.Container) { newman.RegisterSingletonNamed[int](c, "x", nil) },
+			want: `newman: nil provider for int named "x"`,
+		},
+		"bad scope": {
+			fn:   func(c *newman.Container) { newman.BindNamed(c, "x", newman.Scope(9), one) },
+			want: `newman: invalid scope 9 for int named "x"`,
+		},
+		"scoped": {
+			fn:   func(c *newman.Container) { newman.BindNamed(c, "x", newman.ScopeScoped, one) },
+			want: `newman: a container cannot hold scoped modules (int named "x"); they live in the scopes of generated code`,
+		},
 	}
-	for name, fn := range tests {
+	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			defer func() {
-				if recover() == nil {
-					t.Fatal("expected panic")
+				if got := fmt.Sprint(recover()); got != tt.want {
+					t.Fatalf("panic = %q, want %q", got, tt.want)
 				}
 			}()
-			fn(newman.NewContainer())
+			tt.fn(newman.NewContainer())
 		})
 	}
 	// The same name for different types, and a default plus a named module of
@@ -308,8 +346,9 @@ func TestBindNamedPanics(t *testing.T) {
 
 func TestMustResolveNamedPanics(t *testing.T) {
 	defer func() {
-		if recover() == nil {
-			t.Fatal("expected panic")
+		err, ok := recover().(error)
+		if !ok || !errors.Is(err, newman.ErrNotRegistered) {
+			t.Fatalf("panic = %v, want an error wrapping ErrNotRegistered", err)
 		}
 	}()
 	newman.MustResolveNamed[int](newman.NewContainer(), "x")
@@ -368,8 +407,9 @@ func TestLazyContainerLoadPanics(t *testing.T) {
 	newman.RegisterSingleton(c, func() (*testDB, error) { return &testDB{}, nil })
 	func() {
 		defer func() {
-			if recover() == nil {
-				t.Error("registering *testDB twice must panic on the first lookup")
+			const want = "newman: *newman_test.testDB is already registered"
+			if got := fmt.Sprint(recover()); got != want {
+				t.Errorf("registering *testDB twice: panic on the first lookup = %q, want %q", got, want)
 			}
 		}()
 		newman.Has[*testDB](c)

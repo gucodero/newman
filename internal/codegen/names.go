@@ -169,10 +169,12 @@ func upperFirst(s string) string {
 	return string(unicode.ToUpper(r)) + s[size:]
 }
 
-// The names of the variables that generated functions declare. An import
-// cannot take one of them (see importSet), and neither can a value of
-// NewmanScope (see nameInputs).
-//
+// The variables that generated functions declare are fixedLocals and the
+// names of localName and argName, besides the values of NewmanScope, which
+// are the parameters of newmanBeginScope. An import cannot take any of those
+// names (see importSet); TestLocalsAreReserved checks that the list is
+// complete.
+
 // fixedLocals are the receivers (m of *newmanModules, s of *newmanScope, r of
 // newmanReplacer), the named results (out, err) and the parameters and
 // variables of runApp, newmanReplace and the replacers (app, t, v).
@@ -185,7 +187,8 @@ func localName(i int) string { return "p" + strconv.Itoa(i) }
 // methods: a0, a1, ...
 func argName(i int) string { return "a" + strconv.Itoa(i) }
 
-// isLocalParam matches the names of localName and argName.
+// isLocalParam matches the names of localName and argName, which neither an
+// import nor a value of NewmanScope can take.
 func isLocalParam(n string) bool {
 	if len(n) < 2 || (n[0] != 'p' && n[0] != 'a') {
 		return false

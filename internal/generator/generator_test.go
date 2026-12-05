@@ -4,18 +4,53 @@ import (
 	"bytes"
 	"encoding/json"
 	"flag"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"golang.org/x/tools/go/packages"
+
+	"github.com/gucodero/newman/internal/analysis"
 )
 
-var update = flag.Bool("update", false, "rewrite the generated files of the examples")
+var update = flag.Bool("update", false, "rewrite the golden files of the fixtures and the generated files of the examples")
 
 func fixture(name string) string { return filepath.Join("testdata", name) }
+
+// golden compares got with the file name of a fixture, or rewrites the file
+// with -update. A file that is missing is an empty one. The fragments that
+// the tests look for say what matters in each fixture; the golden files show
+// every change of the output, wanted or not, in the diff of a commit.
+func golden(t *testing.T, fixtureName, name, got string) {
+	t.Helper()
+	path := filepath.Join(fixture(fixtureName), name)
+	if *update {
+		if got == "" {
+			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+			return
+		}
+		if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if got != string(want) {
+		t.Errorf("output differs from %s; run go test ./internal/generator -update and review the diff. Got:\n%s", path, got)
+	}
+}
 
 // typeCheck loads dir with the generated file overlaid (and without the
 // newmangen tag) and fails on any error: the generated code must compile.
@@ -180,6 +215,32 @@ func TestGenerateCompiles(t *testing.T) {
 			"p1, err := m.replicaDBSingleton()",
 			`// replicaDBSingleton provides *DB named "replica" (singleton) using main.NewReplicaDBSingleton.`,
 		}},
+		{"names", "", []string{
+			// Two constructors with the same name take the name of their
+			// package and, as that is the same too, a number.
+			"func (m *newmanModules) routeHomeFactory() (out *route.Route, err error) {",
+			"func (m *newmanModules) routeHomeFactory2() (out *route2.Route, err error) {",
+			"func (r newmanReplacer) RouteHomeFactory2(v func() (*route2.Route, error)) {",
+			// buildInfoSingleton is the build method of infoSingleton.
+			"func (m *newmanModules) buildInfoSingleton() (out *Info, err error) {",
+			"func (m *newmanModules) buildInfoSingleton2() (*BuildInfo, error) {",
+			"func (m *newmanModules) buildBuildInfoSingleton2() (out *BuildInfo, err error) {",
+			"func (r newmanReplacer) BuildInfoSingleton2(v *BuildInfo) {",
+			// A name that does not start with a letter.
+			"func (m *newmanModules) module2FAFactory() (out *TwoFA, err error) {",
+			"func (r newmanReplacer) Module2FAFactory(v func() (*TwoFA, error)) {",
+			// Collections of types of the same name, or with none.
+			"func (m *newmanModules) allRoute() (out newman.All[*route.Route], err error) {",
+			"func (m *newmanModules) allRoute2() (out newman.All[*route2.Route], err error) {",
+			"func (m *newmanModules) allType() (out newman.All[map[string]int], err error) {",
+			"func (m *newmanModules) allType2() (out newman.All[func()], err error) {",
+		}},
+		{"scopeclash", "", []string{
+			// The second value takes the name input1, which the first one
+			// has; the third is named like a module and the fourth like End.
+			"func newmanBeginScope(input1 A, input1_2 B, input2 C, input3 D) *newmanScope {",
+			"return NewTxScoped(s.input1), nil",
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.fixture, func(t *testing.T) {
@@ -198,13 +259,20 @@ func TestGenerateCompiles(t *testing.T) {
 					t.Errorf("generated code misses %q:\n%s", w, src)
 				}
 			}
+			abs, err := filepath.Abs(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			warnings := res.Warnings.Format(abs)
+			golden(t, tt.fixture, "newman_gen.go.golden", src)
+			golden(t, tt.fixture, "warnings.golden", warnings)
 			if tt.output == "" && filepath.Base(res.Path) != DefaultFilename {
 				t.Errorf("Path = %s", res.Path)
 			}
 			if tt.fixture == "noapp" && strings.Contains(src, "runApp") {
 				t.Error("runApp must not be generated without NewmanApplication")
 			}
-			if w := res.Warnings.Format(dir); tt.fixture == "noapp" && !strings.Contains(w, "//newman:eager on app.NewPoolSingleton has no effect: runApp builds eager singletons, and there is no NewmanApplication") {
+			if w := warnings; tt.fixture == "noapp" && !strings.Contains(w, "//newman:eager on app.NewPoolSingleton has no effect: runApp builds eager singletons, and there is no NewmanApplication") {
 				t.Errorf("warnings miss //newman:eager without NewmanApplication:\n%s", w)
 			}
 			if !strings.HasPrefix(tt.fixture, "scope") && strings.Contains(src, "newmanScope") {
@@ -220,7 +288,7 @@ func TestGenerateCompiles(t *testing.T) {
 				t.Error("a collection is replaced through its modules")
 			}
 			if tt.fixture == "collections" {
-				w := res.Warnings.Format(dir)
+				w := warnings
 				for _, want := range []string{
 					"main.go:59:35: newman: warning: newman.All[main.Plugin] is empty: no module provides main.Plugin",
 					"warning: singleton main.NewSitemapSingleton depends on factory main.NewAdminRouteFactory through newman.All[main.Route]",
@@ -249,6 +317,9 @@ func TestGenerateErrors(t *testing.T) {
 		{"twoapps", []string{"NewmanApplication is declared in 2 packages", "declared at two/two.go:3:6"}},
 		{"reserved", []string{"main.go:3:6: newman: newmanContainer is reserved"}},
 		{"noapp", []string{"newman: no NewmanApplication function found; declare one or pass -out"}},
+		{"appinject", []string{
+			"main.go:12:1: newman: //newman:inject refers to parameter q; NewmanApplication has parameters a",
+		}},
 		{"providerreturn", []string{
 			"main.go:7:6: newman: constructor main.NewTFactory must not return newman.Provider[*main.T]: newman creates providers",
 			"return *main.T, and declare a parameter of type newman.Provider[*main.T] where it is needed",
@@ -303,6 +374,10 @@ func TestGenerateErrors(t *testing.T) {
 			"main.go:56:1: newman: //newman:bind is not allowed on NewmanApplication",
 			"main.go:57:1: newman: //newman:arg is not allowed on NewmanApplication",
 			"main.go:60:1: newman: //newman:bind Getter: main.NewOSingleton already returns main.Getter",
+			"main.go:71:1: newman: parameter x appears twice in //newman:arg",
+			"main.go:76:1: newman: //newman:bind Box: generic type without instantiation; write its type arguments, with no spaces",
+			"main.go:79:1: newman: //newman:bind NewPFactory: NewPFactory is not a type",
+			"main.go:84:1: newman: //newman:bind Getter: main.NewSSingleton returns main.S, which does not implement main.Getter",
 		}},
 		{"extragraph", []string{
 			"main.go:18:20: newman: parameter r of main.NewASingleton cannot receive *main.Report (main.NewReportFactory, factory): its constructor takes arguments (main.ID)",
@@ -323,6 +398,15 @@ func TestGenerateErrors(t *testing.T) {
 			"main.go:26:1: newman: //newman:inject refers to parameter x; constructor main.NewEFactory has parameters a",
 			`main.go:29:1: newman: malformed "broken" in //newman:inject`,
 			"main.go:32:1: newman: //newman:named is not allowed on NewmanApplication",
+			"main.go:48:1: newman: newman directives are not allowed on methods (NewGFactory)",
+			"main.go:51:1: newman: //newman:named takes exactly one identifier: //newman:named <name>",
+			`main.go:55:1: newman: duplicate //newman:named; a constructor provides a single module (already named "one")`,
+			"main.go:58:1: newman: //newman:inject needs at least one <parameter>=<name> pair",
+			"main.go:61:1: newman: parameter a appears twice in //newman:inject",
+			"main.go:64:1: newman: //newman:bind needs at least one interface type: //newman:bind <Interface>",
+			"main.go:67:1: newman: //newman:arg needs at least one parameter: //newman:arg <parameter>",
+			"main.go:71:1: newman: duplicate //newman:eager",
+			"main.go:74:1: newman: unknown directive //newman:frobnicate; the directives are //newman:named, //newman:inject, //newman:eager, //newman:bind, //newman:arg",
 		}},
 	}
 	for _, tt := range tests {
@@ -338,12 +422,56 @@ func TestGenerateErrors(t *testing.T) {
 				t.Fatalf("want diagnostics, got %v", err)
 			}
 			out := diags.Format(dir)
+			golden(t, tt.fixture, "diagnostics.golden", out)
 			for _, w := range tt.want {
 				if !strings.Contains(out, w) {
 					t.Errorf("diagnostics miss %q:\n%s", w, out)
 				}
 			}
 		})
+	}
+}
+
+// TestGeneratedIdents checks that analysis.GeneratedIdents, the identifiers
+// that user packages can use before the file exists and cannot declare, are
+// exactly what generated code declares in the package.
+func TestGeneratedIdents(t *testing.T) {
+	declared := make(map[string]bool)
+	// Between them, these declare everything: closers has newmanClose and
+	// scopes has newmanScope and newmanBeginScope.
+	for _, name := range []string{"ok", "closers", "scopes"} {
+		res, err := Run(Config{Dir: fixture(name), Patterns: []string{"./..."}})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), res.Path, res.Source, 0)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		for _, decl := range file.Decls {
+			switch decl := decl.(type) {
+			case *ast.FuncDecl:
+				if decl.Recv == nil {
+					declared[decl.Name.Name] = true
+				}
+			case *ast.GenDecl:
+				for _, spec := range decl.Specs {
+					switch spec := spec.(type) {
+					case *ast.TypeSpec:
+						declared[spec.Name.Name] = true
+					case *ast.ValueSpec:
+						for _, id := range spec.Names {
+							declared[id.Name] = true
+						}
+					}
+				}
+			}
+		}
+	}
+	got := slices.Sorted(maps.Keys(declared))
+	want := slices.Sorted(slices.Values(analysis.GeneratedIdents))
+	if !slices.Equal(got, want) {
+		t.Errorf("generated code declares %v; analysis.GeneratedIdents is %v", got, want)
 	}
 }
 

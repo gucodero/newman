@@ -18,7 +18,10 @@ package newman
 // that return a concrete type too. A collection with no module is empty, and
 // the generator warns about it. All[T] can also be received through a
 // [Provider], to collect the modules again on every call, and resolved from a
-// [Container].
+// [Container], as long as some constructor or NewmanApplication receives an
+// All[T], directly or as a Provider[All[T]]: the generator only adds the
+// collection when a parameter needs it; otherwise Resolve returns
+// [ErrNotRegistered].
 //
 // Constructors cannot return an All: newman builds it.
 type All[T any] []T
