@@ -73,6 +73,25 @@ func (l *Lazy[T]) getSlow(build func() (T, error)) (T, error) {
 	return v, nil
 }
 
+// Reset empties the holder and returns the value it held, if any, so that the
+// next [Lazy.Get] builds a new one. Generated code uses it to close singletons
+// and start over once runApp returns.
+//
+// Reset must not run while other goroutines call Get on the same Lazy: a Get
+// already past its fast path could read the value while Reset clears it.
+func (l *Lazy[T]) Reset() (T, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var zero T
+	if !l.done.Load() {
+		return zero, false
+	}
+	v := l.value
+	l.value, l.err = zero, nil
+	l.done.Store(false)
+	return v, true
+}
+
 // Built reports whether the value has already been created successfully.
 // It never triggers a build, which makes it useful to observe laziness.
 func (l *Lazy[T]) Built() bool {

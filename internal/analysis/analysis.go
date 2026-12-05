@@ -67,7 +67,7 @@ func depTypes(params []*types.Var) (needs []types.Type, deferred []bool) {
 // GeneratedIdents are the package-level identifiers declared by the generated
 // file. User code may reference them before the file exists, so "undefined"
 // errors about them are tolerated while loading.
-var GeneratedIdents = []string{"runApp", "newmanContainer", "newmanModules", "newmanInstance"}
+var GeneratedIdents = []string{"runApp", "newmanContainer", "newmanClose", "newmanModules", "newmanInstance"}
 
 // Provider is a constructor discovered by its name.
 type Provider struct {
@@ -93,7 +93,45 @@ type Provider struct {
 	Inject []string
 	// ReturnsError is true for constructors returning (T, error).
 	ReturnsError bool
-	Pos          token.Position
+	// Closer says how generated code closes a singleton: CloseNone, or which
+	// Close method its type has. Always CloseNone for factories.
+	Closer Closer
+	Pos    token.Position
+}
+
+// Closer is the Close method of a module's type.
+type Closer int
+
+const (
+	// CloseNone: the type has no Close method that newman calls, or the
+	// module is a factory, whose values belong to whoever receives them.
+	CloseNone Closer = iota
+	// CloseError: the type has Close() error, like io.Closer.
+	CloseError
+	// CloseVoid: the type has Close() with no results.
+	CloseVoid
+)
+
+// closerOf returns how a value of type t is closed: by an exported method
+// Close with no parameters that returns nothing or only an error, callable on
+// a local variable of type t (so pointer methods of a non-pointer t count).
+func closerOf(t types.Type) Closer {
+	obj, _, _ := types.LookupFieldOrMethod(t, true, nil, "Close")
+	fn, ok := obj.(*types.Func)
+	if !ok {
+		return CloseNone
+	}
+	sig := fn.Type().(*types.Signature)
+	if sig.Params().Len() != 0 || sig.Variadic() {
+		return CloseNone
+	}
+	switch res := sig.Results(); {
+	case res.Len() == 0:
+		return CloseVoid
+	case res.Len() == 1 && types.Identical(res.At(0).Type(), types.Universe.Lookup("error").Type()):
+		return CloseError
+	}
+	return CloseNone
 }
 
 // Name returns the package-qualified constructor name, e.g.
@@ -378,6 +416,9 @@ func scanProvider(pkg *packages.Package, fn *types.Func, scope newman.Scope, ds 
 		p.Params = append(p.Params, sig.Params().At(i))
 	}
 	p.DepTypes, p.Deferred = depTypes(p.Params)
+	if scope == newman.ScopeSingleton {
+		p.Closer = closerOf(p.Type)
+	}
 	if ds != nil {
 		p.Named = ds.named
 	}

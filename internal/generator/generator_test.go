@@ -2,8 +2,10 @@ package generator
 
 import (
 	"bytes"
+	"encoding/json"
 	"flag"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -63,6 +65,17 @@ func TestGenerateCompiles(t *testing.T) {
 			// Also inside an inlined factory and in runApp.
 			"p0 := NewJobFactory(m.requestFactory)",
 			"app(p0, p1, m.requestFactory)",
+		}},
+		{"closers", "", []string{
+			// Dependents first; a pointer method on a value type, and Close
+			// without result.
+			"if p0, p1 := m.cacheSingletonLazy.Reset(); p1 {\n\t\tp0.Close()\n\t}",
+			`out = append(out, &newman.CloseError{Constructor: "main.NewRepoSingleton", Err: err})`,
+			// Singletons that keep a closed value are reset, also through a factory.
+			"m.usersSingletonLazy.Reset()",
+			"m.workerSingletonLazy.Reset()",
+			"func runApp(app func(*Repo, *Users, Cache, *Worker, *Odd, *Counter, *Config)) (err error) {",
+			"if p0 := m.close(); p0 != nil {",
 		}},
 		{"inline", "", []string{
 			// t17Factory inlines its 16 factory dependencies and reads the
@@ -176,6 +189,62 @@ func TestGenerateErrors(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestCloseRuns runs the closers fixture with the generated file overlaid: its
+// main reports what runApp and newmanClose closed.
+func TestCloseRuns(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs a program")
+	}
+	dir, err := filepath.Abs(fixture("closers"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := Run(Config{Dir: dir, Patterns: []string{"./..."}})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	for _, unwanted := range []string{"configSingletonLazy.Reset", "oddSingletonLazy.Reset", "counterSingletonLazy.Reset", "Session"} {
+		if strings.Contains(src(res, "func (m *newmanModules) close()"), unwanted) {
+			t.Errorf("close must not touch %s:\n%s", unwanted, res.Source)
+		}
+	}
+	tmp := t.TempDir()
+	gen := filepath.Join(tmp, DefaultFilename)
+	if err := os.WriteFile(gen, res.Source, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	overlay, _ := json.Marshal(map[string]map[string]string{"Replace": {res.Path: gen}})
+	ov := filepath.Join(tmp, "overlay.json")
+	if err := os.WriteFile(ov, overlay, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("go", "run", "-overlay", ov, ".")
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("go run: %v\n%s", err, out)
+	}
+	want := `closed: [cache repo db]
+error: newman: closing main.NewDBSingleton: db already closed true
+config kept: true users rebuilt: true
+second close: newman: closing main.NewDBSingleton: db already closed [db]
+`
+	if string(out) != want {
+		t.Errorf("output:\n%s\nwant:\n%s", out, want)
+	}
+}
+
+// src returns the generated function that starts with header.
+func src(res *Result, header string) string {
+	s := string(res.Source)
+	i := strings.Index(s, header)
+	if i < 0 {
+		return ""
+	}
+	j := strings.Index(s[i:], "\n}\n")
+	return s[i : i+j]
 }
 
 func TestOutputOutsideScannedPackages(t *testing.T) {

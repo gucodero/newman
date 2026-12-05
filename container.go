@@ -58,6 +58,26 @@ func (e *BuildError) Error() string {
 // Unwrap returns the constructor's original error.
 func (e *BuildError) Unwrap() error { return e.Err }
 
+// CloseError reports that the Close method of a singleton returned an error
+// while generated code was closing the modules, when runApp returns or in
+// newmanClose. Every Close runs even if another one fails, and the errors are
+// joined with [errors.Join].
+type CloseError struct {
+	// Constructor is the qualified name of the constructor that built the
+	// closed value, e.g. "database.NewConnectionSingleton".
+	Constructor string
+	// Err is the error returned by Close.
+	Err error
+}
+
+// Error implements the error interface.
+func (e *CloseError) Error() string {
+	return fmt.Sprintf("newman: closing %s: %v", e.Constructor, e.Err)
+}
+
+// Unwrap returns the error returned by Close.
+func (e *CloseError) Unwrap() error { return e.Err }
+
 // binding is a registered module. provider always has the dynamic type
 // func() (T, error), where T is the key the binding is stored under.
 type binding struct {
