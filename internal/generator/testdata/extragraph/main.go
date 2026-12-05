@@ -64,4 +64,10 @@ func (plugin) Name() string { return "" }
 
 func NewPluginFactory() Plugin { return plugin{} }
 
-func NewmanApplication(a *A, b *B, c *C, d *D, e *E, f *F, r Route, p newman.All[Plugin]) {}
+// A missing empty interface: only constructors are hinted, not the
+// collections, which have no constructor to bind.
+type G struct{}
+
+func NewGSingleton(x any) *G { return &G{} }
+
+func NewmanApplication(a *A, b *B, c *C, d *D, e *E, f *F, g *G, r Route, p newman.All[Plugin]) {}

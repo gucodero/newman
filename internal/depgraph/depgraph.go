@@ -453,7 +453,8 @@ func (b *builder) reportMissing(v *types.Var, t types.Type, deferred bool, ident
 		switch {
 		case isPointerTo(t, p.Type) || isPointerTo(p.Type, t):
 			d.Details = append(d.Details, fmt.Sprintf("hint: %s provides %s; did you mean that type?", p.Name(), p.TypeString()))
-		case types.IsInterface(t) && p.Bound == nil && types.AssignableTo(p.Type, t):
+		case types.IsInterface(t) && p.Bound == nil && p.Elem == nil && p.Input == nil && types.AssignableTo(p.Type, t):
+			// Only a constructor can take //newman:bind.
 			d.Details = append(d.Details, fmt.Sprintf("hint: %s provides %s, which implements %s; add //newman:bind %s above it",
 				p.Name(), p.TypeString(), want, types.TypeString(t, relativeTo(p.Func.Pkg()))))
 		}

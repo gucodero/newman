@@ -309,9 +309,13 @@ func TestExtraErrors(t *testing.T) {
 		"newman.All[*main.Report] cannot hold",
 		"circular dependency detected",
 		"add //newman:bind Store above it",
+		"no provider for any, required by parameter x of main.NewGSingleton",
 	} {
 		if !strings.Contains(out, w) {
 			t.Errorf("diagnostics miss %q:\n%s", w, out)
 		}
+	}
+	if strings.Contains(out, "newman.All provides") {
+		t.Errorf("a collection is hinted as a constructor to bind:\n%s", out)
 	}
 }
