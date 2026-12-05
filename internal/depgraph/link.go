@@ -97,6 +97,9 @@ func (b *builder) link(from int, consumer string, params []analysis.Param) []*an
 			b.addEdge(from, to, graph.EdgeAttribute("style", "dashed"), graph.EdgeAttribute("label", "Provider"))
 		} else {
 			b.addEdge(from, to)
+			// A direct dependency wins over a provider of the same module
+			// in an earlier parameter, which drew the edge as its own.
+			_ = b.dag.UpdateEdge(from, to, func(e *graph.EdgeProperties) { e.Attributes = map[string]string{} })
 		}
 	}
 	return deps

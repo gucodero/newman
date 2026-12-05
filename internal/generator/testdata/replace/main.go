@@ -5,6 +5,8 @@ package main
 import (
 	"fmt"
 	"strings"
+
+	"github.com/gucodero/newman"
 )
 
 // log records constructor calls and Close calls.
@@ -41,8 +43,17 @@ type Svc struct{ c *C }
 
 func NewSvcSingleton(c *C) *Svc { return &Svc{c} }
 
-func NewmanApplication(c *C, svc *Svc) {
-	log = append(log, fmt.Sprintf("app: c=%s/%s svc=%s", c.b.a.name, c.repo.db.name, svc.c.b.a.name))
+// Pool calls its provider while it is built and keeps the DB: replacing the
+// DB builds it again too.
+type Pool struct{ db *DB }
+
+func NewPoolSingleton(db newman.Provider[*DB]) (*Pool, error) {
+	d, err := db()
+	return &Pool{d}, err
+}
+
+func NewmanApplication(c *C, svc *Svc, pool *Pool) {
+	log = append(log, fmt.Sprintf("app: c=%s/%s svc=%s pool=%s", c.b.a.name, c.repo.db.name, svc.c.b.a.name, pool.db.name))
 }
 
 // tb stands in for a *testing.T.
@@ -69,6 +80,7 @@ func main() {
 	t := &tb{}
 	step("replace", func() {
 		_, _ = newmanInstance.repoSingleton() // built with the real DB
+		_, _ = newmanInstance.poolSingleton() // and so is this one
 		newmanReplace(t).DBSingleton(&DB{"fake db"})
 		newmanReplace(t).AFactory(func() (*A, error) { return &A{"fake a"}, nil })
 	})

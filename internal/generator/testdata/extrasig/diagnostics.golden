@@ -23,3 +23,5 @@ main.go:76:1: newman: //newman:bind Box: generic type without instantiation; wri
 main.go:79:1: newman: //newman:bind NewPFactory: NewPFactory is not a type
 main.go:84:1: newman: //newman:bind Getter: main.NewSSingleton returns main.S, which does not implement main.Getter
 	method Get has the wrong signature or a pointer receiver
+main.go:94:1: newman: //newman:bind comparable: comparable is a type constraint, which cannot be the type of a value
+main.go:97:1: newman: //newman:bind Number: main.Number is a type constraint, which cannot be the type of a value

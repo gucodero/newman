@@ -97,9 +97,15 @@ func (r newmanReplacer) modules() *newmanModules {
 // Singletons that keep it are built again.
 func (r newmanReplacer) DBSingleton(v *DB) {
 	m := r.modules()
+	if !m.replacements.handlerSingleton {
+		m.handlerSingletonLazy.Reset()
+	}
 	m.dbSingletonLazy.Set(v)
 	m.replacements.dbSingleton = true
 	r.t.Cleanup(func() {
+		if !m.replacements.handlerSingleton {
+			m.handlerSingletonLazy.Reset()
+		}
 		m.replacements.dbSingleton = false
 		m.dbSingletonLazy.Reset()
 	})
@@ -110,8 +116,14 @@ func (r newmanReplacer) DBSingleton(v *DB) {
 // Singletons that keep a value of it are built again.
 func (r newmanReplacer) ClockFactory(v func() (*Clock, error)) {
 	m := r.modules()
+	if !m.replacements.handlerSingleton {
+		m.handlerSingletonLazy.Reset()
+	}
 	m.replacements.clockFactory = v
 	r.t.Cleanup(func() {
+		if !m.replacements.handlerSingleton {
+			m.handlerSingletonLazy.Reset()
+		}
 		m.replacements.clockFactory = nil
 	})
 }
@@ -121,8 +133,14 @@ func (r newmanReplacer) ClockFactory(v func() (*Clock, error)) {
 // Singletons that keep a value of it are built again.
 func (r newmanReplacer) ReportFactory(v func(UserID, Region) (*Report, error)) {
 	m := r.modules()
+	if !m.replacements.handlerSingleton {
+		m.handlerSingletonLazy.Reset()
+	}
 	m.replacements.reportFactory = v
 	r.t.Cleanup(func() {
+		if !m.replacements.handlerSingleton {
+			m.handlerSingletonLazy.Reset()
+		}
 		m.replacements.reportFactory = nil
 	})
 }
@@ -132,8 +150,14 @@ func (r newmanReplacer) ReportFactory(v func(UserID, Region) (*Report, error)) {
 // Singletons that keep a value of it are built again.
 func (r newmanReplacer) FormalGreetingFactory(v func(string) (Greeting, error)) {
 	m := r.modules()
+	if !m.replacements.handlerSingleton {
+		m.handlerSingletonLazy.Reset()
+	}
 	m.replacements.formalGreetingFactory = v
 	r.t.Cleanup(func() {
+		if !m.replacements.handlerSingleton {
+			m.handlerSingletonLazy.Reset()
+		}
 		m.replacements.formalGreetingFactory = nil
 	})
 }

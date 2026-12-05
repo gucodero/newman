@@ -1,0 +1,2 @@
+main.go:13:37: newman: parameters #0 and #1 of NewmanScope have the same type context.Context; give each value its own type (type RequestID string)
+main.go:13:56: newman: parameter #2 of NewmanScope must not be newman.Provider[*main.T]: it is a value that the scope receives

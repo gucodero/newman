@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"maps"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -28,7 +29,7 @@ func generate(t *testing.T, fixture string) []byte {
 	if g == nil {
 		t.Fatalf("Build:\n%s", diags)
 	}
-	src, err := Generate(g, prog.Application.Package.Types)
+	src, err := Generate(g, prog.Application.Package)
 	if err != nil {
 		t.Fatalf("Generate: %v\n%s", err, src)
 	}
@@ -52,7 +53,7 @@ func TestGenerateIsDeterministicAndValid(t *testing.T) {
 	}
 	src := string(a)
 	for _, want := range []string{
-		Header,
+		header,
 		"//go:build !newmangen",
 		"storeSingletonLazy newman.Lazy[store.Store]",
 		"func (m *newmanModules) storeSingleton() (store.Store, error) {\n\treturn m.storeSingletonLazy.Get(m.buildStoreSingleton)",
@@ -281,7 +282,7 @@ func TestExtras(t *testing.T) {
 // the code of a user whose package has that name.
 func TestLocalsAreReserved(t *testing.T) {
 	for _, fixture := range []string{"ok", "aliases", "providers", "closers", "inline", "replace", "scopes",
-		"scopenames", "scopeclash", "scopeextras", "eager", "bind", "args", "collections", "named", "names"} {
+		"scopenames", "scopeclash", "scopeextras", "scopelocals", "eager", "bind", "args", "collections", "named", "names"} {
 		src := generate(t, fixture)
 		file, err := parser.ParseFile(token.NewFileSet(), "newman_gen.go", src, 0)
 		if err != nil {
@@ -341,6 +342,38 @@ func TestLocalsAreReserved(t *testing.T) {
 				}
 				return true
 			})
+		}
+	}
+}
+
+// TestInBody checks which types a generated function can use in its body.
+func TestInBody(t *testing.T) {
+	for _, tt := range []struct {
+		typ    string
+		locals []string
+		want   string // the names found hidden
+	}{
+		{"m", []string{"m"}, "m"},
+		{"*m", []string{"m"}, "m"},
+		{"newman.All[out]", []string{"m", "out", "err"}, "out"},
+		{"map[p0][]a12", []string{"p0", "a12"}, "a12 p0"},
+		{"map[p0][]a12", []string{"p1"}, ""},
+		{"func(m) (out, error)", []string{"m", "out"}, "m out"},
+		{"Box[m]", []string{"m"}, "m"},
+		{"interface{ m }", []string{"m"}, "m"},
+		// Not the type: a package, a field or a method with that name.
+		{"m.T", []string{"m"}, ""},
+		{"struct{ m int }", []string{"m"}, ""},
+		{"interface{ m() }", []string{"m"}, ""},
+		{"struct{ x m }", []string{"m"}, "m"},
+		{"app", []string{"m", "out", "err"}, ""},
+	} {
+		gen := &generator{hidden: make(map[string]bool)}
+		if got := gen.inBody(tt.typ, tt.locals...); got != tt.typ {
+			t.Errorf("inBody(%q) = %q", tt.typ, got)
+		}
+		if got := strings.Join(slices.Sorted(maps.Keys(gen.hidden)), " "); got != tt.want {
+			t.Errorf("inBody(%q, %v) hides %q, want %q", tt.typ, tt.locals, got, tt.want)
 		}
 	}
 }

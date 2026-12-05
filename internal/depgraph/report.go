@@ -17,7 +17,10 @@ func (b *builder) reportMissing(q analysis.Param, consumer string) {
 	t, ident := q.Need, q.Inject
 	pos := q.Pos
 	want := analysis.TypeString(t)
-	name := q.Label()
+	// param is how //newman:inject names the parameter; name, how the
+	// diagnostic does.
+	param := q.Label()
+	name := param
 	if q.Deferred {
 		name += " (" + analysis.TypeString(q.Var.Type()) + ")"
 	}
@@ -33,15 +36,20 @@ func (b *builder) reportMissing(q analysis.Param, consumer string) {
 			d.Details = append(d.Details, fmt.Sprintf("named providers of %s: %s", want, strings.Join(idents, ", ")))
 		}
 		if b.lookup(t, "") >= 0 {
-			d.Details = append(d.Details, fmt.Sprintf("%s also has a default provider; remove %s from //newman:inject to use it", want, name))
+			d.Details = append(d.Details, fmt.Sprintf("%s also has a default provider; remove %s from //newman:inject to use it", want, param))
 		}
 		d.Details = append(d.Details, fmt.Sprintf("declare a constructor that returns %s with //newman:named %s above it", want, ident))
 		return
 	}
 	if len(named) > 0 {
 		d := b.diags.Errorf(pos, "no default provider for %s, required by parameter %s of %s", want, name, consumer)
+		choose := "choose one with //newman:inject " + param + "=<name>"
+		if v := q.Var.Name(); v == "" || v == "_" {
+			// The directive needs the name of a parameter.
+			choose = "name the parameter and choose one with //newman:inject <parameter>=<name>"
+		}
 		d.Details = append(d.Details,
-			fmt.Sprintf("%s has named providers %s: choose one with //newman:inject %s=<name>", want, strings.Join(idents, ", "), name),
+			fmt.Sprintf("%s has named providers %s: %s", want, strings.Join(idents, ", "), choose),
 			fmt.Sprintf("or declare a constructor that returns %s without //newman:named", want))
 		return
 	}

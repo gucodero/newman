@@ -73,3 +73,11 @@ func NewNSingleton() *N { return &N{} }
 
 //newman:frobnicate
 func NewOFactory() *O { return &O{} }
+
+// Functions that are not in the scope of the package.
+
+//newman:named setup
+func init() {}
+
+//newman:eager
+func _() {}

@@ -83,3 +83,16 @@ func (*S) Get() string { return "" }
 
 //newman:bind Getter
 func NewSSingleton() S { return S{} }
+
+// Type constraints are interfaces that no value can have.
+
+type U struct{}
+type V struct{}
+
+type Number interface{ ~int | ~float64 }
+
+//newman:bind comparable
+func NewUSingleton() U { return U{} }
+
+//newman:bind Number
+func NewVSingleton() V { return V{} }

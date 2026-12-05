@@ -2,6 +2,7 @@ package depgraph
 
 import (
 	"bytes"
+	"errors"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -212,8 +213,94 @@ func TestScopeErrors(t *testing.T) {
 	}
 }
 
+// TestWriteDOT checks the whole output for a graph whose first module,
+// vertex 0, is a dependency: the modules in the order of the program, then
+// the edges.
 func TestWriteDOT(t *testing.T) {
-	g, diags := build(t, "ok")
+	g, diags := build(t, "bind")
+	if g == nil {
+		t.Fatalf("Build failed:\n%s", diags)
+	}
+	const want = `strict digraph {
+	rankdir="LR";
+
+	"-1" [ label="NewmanApplication", shape="doubleoctagon" ];
+	"0" [ label="*main.DB\nmain.NewDBSingleton (singleton)", shape="box", style="bold" ];
+	"1" [ label="main.fixed\nmain.NewFixedFactory (factory)", shape="box", style="dashed" ];
+	"2" [ label="main.Clock\n//newman:bind on main.NewFixedFactory (factory)", shape="box", style="dashed" ];
+	"3" [ label="main.MemStore named \"cache\"\nmain.NewMemStoreFactory (factory)", shape="box", style="dashed" ];
+	"4" [ label="main.Store named \"cache\"\n//newman:bind on main.NewMemStoreFactory (factory)", shape="box", style="dashed" ];
+	"5" [ label="*main.Report\nmain.NewReportSingleton (singleton)", shape="box", style="bold" ];
+	"6" [ label="*main.SQLStore\nmain.NewSQLStoreSingleton (singleton)", shape="box", style="bold" ];
+	"7" [ label="main.Store\n//newman:bind on main.NewSQLStoreSingleton (singleton)", shape="box", style="bold" ];
+	"8" [ label="io.Closer\n//newman:bind on main.NewSQLStoreSingleton (singleton)", shape="box", style="bold" ];
+	"9" [ label="*main.Service\nmain.NewServiceFactory (factory)", shape="box", style="dashed" ];
+
+	"-1" -> "6";
+	"-1" -> "8";
+	"-1" -> "9";
+	"2" -> "1" [ label="bind", style="dotted" ];
+	"4" -> "3" [ label="bind", style="dotted" ];
+	"5" -> "2" [ label="Provider", style="dashed" ];
+	"6" -> "0";
+	"7" -> "6" [ label="bind", style="dotted" ];
+	"8" -> "6" [ label="bind", style="dotted" ];
+	"9" -> "2";
+	"9" -> "4";
+	"9" -> "7";
+}
+`
+	for i := 0; i < 3; i++ {
+		var buf bytes.Buffer
+		if err := g.WriteDOT(&buf); err != nil {
+			t.Fatal(err)
+		}
+		if got := buf.String(); got != want {
+			t.Fatalf("DOT output, call %d:\n%s\nwant:\n%s", i, got, want)
+		}
+	}
+}
+
+// TestWriteDOTEdges checks that the texts of a label are escaped and that a
+// module received both directly and through a provider is a direct
+// dependency, whatever the order of the parameters.
+func TestWriteDOTEdges(t *testing.T) {
+	g, diags := build(t, "dotedges")
+	if g == nil {
+		t.Fatalf("Build failed:\n%s", diags)
+	}
+	const want = `strict digraph {
+	rankdir="LR";
+
+	"-1" [ label="NewmanApplication", shape="doubleoctagon" ];
+	"0" [ label="*main.A\nmain.NewASingleton (singleton)", shape="box", style="bold" ];
+	"1" [ label="*main.B\nmain.NewBFactory (factory)", shape="box", style="dashed" ];
+	"2" [ label="*main.C\nmain.NewCFactory (factory)", shape="box", style="dashed" ];
+	"3" [ label="*main.D\nmain.NewDFactory (factory)", shape="box", style="dashed" ];
+	"4" [ label="struct{Port int \"json:\\\"port\\\"\"}\nmain.NewSettingsSingleton (singleton)", shape="box", style="bold" ];
+
+	"-1" -> "1";
+	"-1" -> "2";
+	"-1" -> "3";
+	"-1" -> "4";
+	"1" -> "0";
+	"2" -> "0";
+	"3" -> "0" [ label="Provider", style="dashed" ];
+}
+`
+	var buf bytes.Buffer
+	if err := g.WriteDOT(&buf); err != nil {
+		t.Fatal(err)
+	}
+	if got := buf.String(); got != want {
+		t.Errorf("DOT output:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// TestWriteDOTScope checks how the values of NewmanScope are drawn, with and
+// without a name, and that writing fails with the error of the writer.
+func TestWriteDOTScope(t *testing.T) {
+	g, diags := build(t, "scopenames")
 	if g == nil {
 		t.Fatalf("Build failed:\n%s", diags)
 	}
@@ -221,13 +308,23 @@ func TestWriteDOT(t *testing.T) {
 	if err := g.WriteDOT(&buf); err != nil {
 		t.Fatal(err)
 	}
-	out := buf.String()
-	for _, want := range []string{"digraph", "NewmanApplication", `store.Store\nstore.NewStoreSingleton (singleton)`, "->"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("DOT output misses %q:\n%s", want, out)
+	for _, want := range []string{
+		`[ label="main.Token\nparameter #0 of main.NewmanScope", shape="oval" ]`,
+		`[ label="main.Mode\nparameter m of main.NewmanScope", shape="oval" ]`,
+	} {
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("DOT output misses %q:\n%s", want, buf.String())
 		}
 	}
+	failed := errors.New("disk full")
+	if err := g.WriteDOT(failingWriter{failed}); !errors.Is(err, failed) {
+		t.Errorf("WriteDOT = %v, want the error of the writer", err)
+	}
 }
+
+type failingWriter struct{ err error }
+
+func (w failingWriter) Write([]byte) (int, error) { return 0, w.err }
 
 func TestCanonicalCycle(t *testing.T) {
 	a := canonicalCycle([]int{3, 1, 2, 3})

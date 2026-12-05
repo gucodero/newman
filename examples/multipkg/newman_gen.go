@@ -240,12 +240,32 @@ func (r newmanReplacer) DBSingleton(v database.DB) {
 // Singletons that keep it are built again.
 func (r newmanReplacer) ReplicaDBSingleton(v database.DB) {
 	m := r.modules()
+	if !m.replacements.serverSingleton {
+		if p0, p1 := m.serverSingletonLazy.Reset(); p1 && p0 != nil {
+			if err := p0.Close(); err != nil {
+				r.t.Errorf("%v", &newman.CloseError{Constructor: "http.NewServerSingleton", Err: err})
+			}
+		}
+	}
+	if !m.replacements.handlerSingleton {
+		m.handlerSingletonLazy.Reset()
+	}
 	if !m.replacements.orderRepositorySingleton {
 		m.orderRepositorySingletonLazy.Reset()
 	}
 	m.replicaDBSingletonLazy.Set(v)
 	m.replacements.replicaDBSingleton = true
 	r.t.Cleanup(func() {
+		if !m.replacements.serverSingleton {
+			if p0, p1 := m.serverSingletonLazy.Reset(); p1 && p0 != nil {
+				if err := p0.Close(); err != nil {
+					r.t.Errorf("%v", &newman.CloseError{Constructor: "http.NewServerSingleton", Err: err})
+				}
+			}
+		}
+		if !m.replacements.handlerSingleton {
+			m.handlerSingletonLazy.Reset()
+		}
 		if !m.replacements.orderRepositorySingleton {
 			m.orderRepositorySingletonLazy.Reset()
 		}
@@ -294,9 +314,29 @@ func (r newmanReplacer) UserRepositorySingleton(v *user.Repository) {
 // Singletons that keep it are built again.
 func (r newmanReplacer) OrderRepositorySingleton(v *order.Repository) {
 	m := r.modules()
+	if !m.replacements.serverSingleton {
+		if p0, p1 := m.serverSingletonLazy.Reset(); p1 && p0 != nil {
+			if err := p0.Close(); err != nil {
+				r.t.Errorf("%v", &newman.CloseError{Constructor: "http.NewServerSingleton", Err: err})
+			}
+		}
+	}
+	if !m.replacements.handlerSingleton {
+		m.handlerSingletonLazy.Reset()
+	}
 	m.orderRepositorySingletonLazy.Set(v)
 	m.replacements.orderRepositorySingleton = true
 	r.t.Cleanup(func() {
+		if !m.replacements.serverSingleton {
+			if p0, p1 := m.serverSingletonLazy.Reset(); p1 && p0 != nil {
+				if err := p0.Close(); err != nil {
+					r.t.Errorf("%v", &newman.CloseError{Constructor: "http.NewServerSingleton", Err: err})
+				}
+			}
+		}
+		if !m.replacements.handlerSingleton {
+			m.handlerSingletonLazy.Reset()
+		}
 		m.replacements.orderRepositorySingleton = false
 		m.orderRepositorySingletonLazy.Reset()
 	})
@@ -307,8 +347,28 @@ func (r newmanReplacer) OrderRepositorySingleton(v *order.Repository) {
 // Singletons that keep a value of it are built again.
 func (r newmanReplacer) LoggerFactory(v func() (*logging.Logger, error)) {
 	m := r.modules()
+	if !m.replacements.serverSingleton {
+		if p0, p1 := m.serverSingletonLazy.Reset(); p1 && p0 != nil {
+			if err := p0.Close(); err != nil {
+				r.t.Errorf("%v", &newman.CloseError{Constructor: "http.NewServerSingleton", Err: err})
+			}
+		}
+	}
+	if !m.replacements.handlerSingleton {
+		m.handlerSingletonLazy.Reset()
+	}
 	m.replacements.loggerFactory = v
 	r.t.Cleanup(func() {
+		if !m.replacements.serverSingleton {
+			if p0, p1 := m.serverSingletonLazy.Reset(); p1 && p0 != nil {
+				if err := p0.Close(); err != nil {
+					r.t.Errorf("%v", &newman.CloseError{Constructor: "http.NewServerSingleton", Err: err})
+				}
+			}
+		}
+		if !m.replacements.handlerSingleton {
+			m.handlerSingletonLazy.Reset()
+		}
 		m.replacements.loggerFactory = nil
 	})
 }
@@ -318,8 +378,28 @@ func (r newmanReplacer) LoggerFactory(v func() (*logging.Logger, error)) {
 // Singletons that keep a value of it are built again.
 func (r newmanReplacer) ReportFactory(v func() (*service.Report, error)) {
 	m := r.modules()
+	if !m.replacements.serverSingleton {
+		if p0, p1 := m.serverSingletonLazy.Reset(); p1 && p0 != nil {
+			if err := p0.Close(); err != nil {
+				r.t.Errorf("%v", &newman.CloseError{Constructor: "http.NewServerSingleton", Err: err})
+			}
+		}
+	}
+	if !m.replacements.handlerSingleton {
+		m.handlerSingletonLazy.Reset()
+	}
 	m.replacements.reportFactory = v
 	r.t.Cleanup(func() {
+		if !m.replacements.serverSingleton {
+			if p0, p1 := m.serverSingletonLazy.Reset(); p1 && p0 != nil {
+				if err := p0.Close(); err != nil {
+					r.t.Errorf("%v", &newman.CloseError{Constructor: "http.NewServerSingleton", Err: err})
+				}
+			}
+		}
+		if !m.replacements.handlerSingleton {
+			m.handlerSingletonLazy.Reset()
+		}
 		m.replacements.reportFactory = nil
 	})
 }

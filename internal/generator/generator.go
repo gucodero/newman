@@ -79,7 +79,10 @@ func Run(cfg Config) (*Result, error) {
 		return nil, sorted(diags)
 	}
 
-	src, err := codegen.Generate(g, out.Types)
+	src, err := codegen.Generate(g, out)
+	if l, ok := AsDiagnostics(err); ok {
+		return nil, sorted(append(diags, l...))
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -54,6 +54,19 @@ func (s *importSet) qualifier(p *types.Package) string {
 	return s.name(p.Path(), p.Name())
 }
 
+// inComment is a types.Qualifier for text that is only written in comments:
+// it uses the name of a package that is already imported and never adds an
+// import, which nothing but the comment would use.
+func (s *importSet) inComment(p *types.Package) string {
+	if p == nil || p.Path() == s.out.Path() {
+		return ""
+	}
+	if n, ok := s.byPath[p.Path()]; ok {
+		return n
+	}
+	return p.Name()
+}
+
 // name returns the import name for path, registering it on first use.
 func (s *importSet) name(path, pkgName string) string {
 	if n, ok := s.byPath[path]; ok {

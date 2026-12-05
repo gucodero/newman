@@ -168,6 +168,12 @@ func evalBind(p *Provider, b bindExpr, bound []*Provider, diags *diag.List) (typ
 		diags.Errorf(b.pos, "//newman:bind takes interface types; %s is not an interface", TypeString(t))
 		return nil, false
 	}
+	if !t.Underlying().(*types.Interface).IsMethodSet() {
+		// comparable, or an interface with a union or a ~T: generated code
+		// could not declare a value of it.
+		diags.Errorf(b.pos, "//newman:bind %s: %s is a type constraint, which cannot be the type of a value", b.expr, TypeString(t))
+		return nil, false
+	}
 	if types.Identical(t, p.Type) {
 		diags.Errorf(b.pos, "//newman:bind %s: %s already returns %s", b.expr, p.Name(), TypeString(t))
 		return nil, false
@@ -279,18 +285,18 @@ func scanScope(pkg *packages.Package, fn *types.Func, ds *funcDirectives, diags 
 		vpos := pkg.Fset.Position(v.Pos())
 		_, isAll := CollectedType(v.Type())
 		if _, _, isProvider := providedType(v.Type()); isProvider || isAll {
-			diags.Errorf(vpos, "parameter %s of %s must not be %s: it is a value that the scope receives", v.Name(), ScopeName, TypeString(v.Type()))
+			diags.Errorf(vpos, "parameter %s of %s must not be %s: it is a value that the scope receives", varLabel(v, i), ScopeName, TypeString(v.Type()))
 			ok = false
 			continue
 		}
 		for _, q := range sd.Inputs {
 			if types.Identical(q.Type, v.Type()) {
 				diags.Errorf(vpos, "parameters %s and %s of %s have the same type %s; give each value its own type (type RequestID string)",
-					q.Input.Name(), v.Name(), ScopeName, TypeString(v.Type()))
+					q.InputLabel(), varLabel(v, i), ScopeName, TypeString(v.Type()))
 				ok = false
 			}
 		}
-		sd.Inputs = append(sd.Inputs, &Provider{Func: fn, Package: pkg, Scope: newman.ScopeScoped, Type: v.Type(), Input: v, Pos: vpos})
+		sd.Inputs = append(sd.Inputs, &Provider{Func: fn, Package: pkg, Scope: newman.ScopeScoped, Type: v.Type(), Input: v, InputIndex: i, Pos: vpos})
 	}
 	if !ok {
 		return nil

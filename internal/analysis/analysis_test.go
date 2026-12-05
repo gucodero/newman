@@ -309,7 +309,7 @@ func TestLoadReportsDirectiveErrors(t *testing.T) {
 	for _, d := range diags.Errors() {
 		lines = append(lines, d.Pos.Line)
 	}
-	if fmt.Sprint(lines) != "[10 13 16 19 23 26 29 32 48 51 55 58 61 64 67 71 74]" {
+	if fmt.Sprint(lines) != "[10 13 16 19 23 26 29 32 48 51 55 58 61 64 67 71 74 79 82]" {
 		t.Errorf("error lines = %v, want one per bad directive:\n%s", lines, diags)
 	}
 }

@@ -192,8 +192,14 @@ func (r newmanReplacer) MemStoreFactory(v func() (MemStore, error)) {
 // Singletons that keep a value of it are built again.
 func (r newmanReplacer) FixedFactory(v func() (fixed, error)) {
 	m := r.modules()
+	if !m.replacements.reportSingleton {
+		m.reportSingletonLazy.Reset()
+	}
 	m.replacements.fixedFactory = v
 	r.t.Cleanup(func() {
+		if !m.replacements.reportSingleton {
+			m.reportSingletonLazy.Reset()
+		}
 		m.replacements.fixedFactory = nil
 	})
 }
@@ -225,8 +231,14 @@ func (r newmanReplacer) MemStoreFactoryAsStore(v func() (Store, error)) {
 // until the test ends. Singletons that keep a value of it are built again.
 func (r newmanReplacer) FixedFactoryAsClock(v func() (Clock, error)) {
 	m := r.modules()
+	if !m.replacements.reportSingleton {
+		m.reportSingletonLazy.Reset()
+	}
 	m.replacements.fixedFactoryAsClock = v
 	r.t.Cleanup(func() {
+		if !m.replacements.reportSingleton {
+			m.reportSingletonLazy.Reset()
+		}
 		m.replacements.fixedFactoryAsClock = nil
 	})
 }

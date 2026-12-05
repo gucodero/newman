@@ -114,6 +114,9 @@ func (r newmanReplacer) modules() *newmanModules {
 // Singletons that keep it are built again.
 func (r newmanReplacer) ConfigSingleton(v *Config) {
 	m := r.modules()
+	if !m.replacements.serverSingleton {
+		m.serverSingletonLazy.Reset()
+	}
 	if !m.replacements.orderRepositorySingleton {
 		m.orderRepositorySingletonLazy.Reset()
 	}
@@ -129,6 +132,9 @@ func (r newmanReplacer) ConfigSingleton(v *Config) {
 	m.configSingletonLazy.Set(v)
 	m.replacements.configSingleton = true
 	r.t.Cleanup(func() {
+		if !m.replacements.serverSingleton {
+			m.serverSingletonLazy.Reset()
+		}
 		if !m.replacements.orderRepositorySingleton {
 			m.orderRepositorySingletonLazy.Reset()
 		}
@@ -152,6 +158,9 @@ func (r newmanReplacer) ConfigSingleton(v *Config) {
 // Singletons that keep it are built again.
 func (r newmanReplacer) DBSingleton(v DB) {
 	m := r.modules()
+	if !m.replacements.serverSingleton {
+		m.serverSingletonLazy.Reset()
+	}
 	if !m.replacements.orderRepositorySingleton {
 		m.orderRepositorySingletonLazy.Reset()
 	}
@@ -161,6 +170,9 @@ func (r newmanReplacer) DBSingleton(v DB) {
 	m.dbSingletonLazy.Set(v)
 	m.replacements.dbSingleton = true
 	r.t.Cleanup(func() {
+		if !m.replacements.serverSingleton {
+			m.serverSingletonLazy.Reset()
+		}
 		if !m.replacements.orderRepositorySingleton {
 			m.orderRepositorySingletonLazy.Reset()
 		}
@@ -178,12 +190,18 @@ func (r newmanReplacer) DBSingleton(v DB) {
 // Singletons that keep it are built again.
 func (r newmanReplacer) CacheSingleton(v *Cache) {
 	m := r.modules()
+	if !m.replacements.serverSingleton {
+		m.serverSingletonLazy.Reset()
+	}
 	if !m.replacements.userRepositorySingleton {
 		m.userRepositorySingletonLazy.Reset()
 	}
 	m.cacheSingletonLazy.Set(v)
 	m.replacements.cacheSingleton = true
 	r.t.Cleanup(func() {
+		if !m.replacements.serverSingleton {
+			m.serverSingletonLazy.Reset()
+		}
 		if !m.replacements.userRepositorySingleton {
 			m.userRepositorySingletonLazy.Reset()
 		}
@@ -198,9 +216,15 @@ func (r newmanReplacer) CacheSingleton(v *Cache) {
 // Singletons that keep it are built again.
 func (r newmanReplacer) UserRepositorySingleton(v *UserRepository) {
 	m := r.modules()
+	if !m.replacements.serverSingleton {
+		m.serverSingletonLazy.Reset()
+	}
 	m.userRepositorySingletonLazy.Set(v)
 	m.replacements.userRepositorySingleton = true
 	r.t.Cleanup(func() {
+		if !m.replacements.serverSingleton {
+			m.serverSingletonLazy.Reset()
+		}
 		m.replacements.userRepositorySingleton = false
 		m.userRepositorySingletonLazy.Reset()
 	})
@@ -211,8 +235,14 @@ func (r newmanReplacer) UserRepositorySingleton(v *UserRepository) {
 // Singletons that keep a value of it are built again.
 func (r newmanReplacer) RequestContextFactory(v func() (*RequestContext, error)) {
 	m := r.modules()
+	if !m.replacements.serverSingleton {
+		m.serverSingletonLazy.Reset()
+	}
 	m.replacements.requestContextFactory = v
 	r.t.Cleanup(func() {
+		if !m.replacements.serverSingleton {
+			m.serverSingletonLazy.Reset()
+		}
 		m.replacements.requestContextFactory = nil
 	})
 }
@@ -223,9 +253,15 @@ func (r newmanReplacer) RequestContextFactory(v func() (*RequestContext, error))
 // Singletons that keep it are built again.
 func (r newmanReplacer) LoggerSingleton(v Logger) {
 	m := r.modules()
+	if !m.replacements.serverSingleton {
+		m.serverSingletonLazy.Reset()
+	}
 	m.loggerSingletonLazy.Set(v)
 	m.replacements.loggerSingleton = true
 	r.t.Cleanup(func() {
+		if !m.replacements.serverSingleton {
+			m.serverSingletonLazy.Reset()
+		}
 		m.replacements.loggerSingleton = false
 		m.loggerSingletonLazy.Reset()
 	})
@@ -236,8 +272,14 @@ func (r newmanReplacer) LoggerSingleton(v Logger) {
 // Singletons that keep a value of it are built again.
 func (r newmanReplacer) UserServiceFactory(v func() (*UserService, error)) {
 	m := r.modules()
+	if !m.replacements.serverSingleton {
+		m.serverSingletonLazy.Reset()
+	}
 	m.replacements.userServiceFactory = v
 	r.t.Cleanup(func() {
+		if !m.replacements.serverSingleton {
+			m.serverSingletonLazy.Reset()
+		}
 		m.replacements.userServiceFactory = nil
 	})
 }
@@ -248,9 +290,15 @@ func (r newmanReplacer) UserServiceFactory(v func() (*UserService, error)) {
 // Singletons that keep it are built again.
 func (r newmanReplacer) OrderRepositorySingleton(v *OrderRepository) {
 	m := r.modules()
+	if !m.replacements.serverSingleton {
+		m.serverSingletonLazy.Reset()
+	}
 	m.orderRepositorySingletonLazy.Set(v)
 	m.replacements.orderRepositorySingleton = true
 	r.t.Cleanup(func() {
+		if !m.replacements.serverSingleton {
+			m.serverSingletonLazy.Reset()
+		}
 		m.replacements.orderRepositorySingleton = false
 		m.orderRepositorySingletonLazy.Reset()
 	})
@@ -261,8 +309,14 @@ func (r newmanReplacer) OrderRepositorySingleton(v *OrderRepository) {
 // Singletons that keep a value of it are built again.
 func (r newmanReplacer) OrderServiceFactory(v func() (*OrderService, error)) {
 	m := r.modules()
+	if !m.replacements.serverSingleton {
+		m.serverSingletonLazy.Reset()
+	}
 	m.replacements.orderServiceFactory = v
 	r.t.Cleanup(func() {
+		if !m.replacements.serverSingleton {
+			m.serverSingletonLazy.Reset()
+		}
 		m.replacements.orderServiceFactory = nil
 	})
 }
@@ -272,8 +326,14 @@ func (r newmanReplacer) OrderServiceFactory(v func() (*OrderService, error)) {
 // Singletons that keep a value of it are built again.
 func (r newmanReplacer) HandlerFactory(v func() (*Handler, error)) {
 	m := r.modules()
+	if !m.replacements.serverSingleton {
+		m.serverSingletonLazy.Reset()
+	}
 	m.replacements.handlerFactory = v
 	r.t.Cleanup(func() {
+		if !m.replacements.serverSingleton {
+			m.serverSingletonLazy.Reset()
+		}
 		m.replacements.handlerFactory = nil
 	})
 }

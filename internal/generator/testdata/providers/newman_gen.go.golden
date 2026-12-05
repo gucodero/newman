@@ -99,9 +99,15 @@ func (r newmanReplacer) modules() *newmanModules {
 // Singletons that keep it are built again.
 func (r newmanReplacer) ConfigSingleton(v *Config) {
 	m := r.modules()
+	if !m.replacements.serverSingleton {
+		m.serverSingletonLazy.Reset()
+	}
 	m.configSingletonLazy.Set(v)
 	m.replacements.configSingleton = true
 	r.t.Cleanup(func() {
+		if !m.replacements.serverSingleton {
+			m.serverSingletonLazy.Reset()
+		}
 		m.replacements.configSingleton = false
 		m.configSingletonLazy.Reset()
 	})
@@ -112,8 +118,14 @@ func (r newmanReplacer) ConfigSingleton(v *Config) {
 // Singletons that keep a value of it are built again.
 func (r newmanReplacer) RequestFactory(v func() (*Request, error)) {
 	m := r.modules()
+	if !m.replacements.serverSingleton {
+		m.serverSingletonLazy.Reset()
+	}
 	m.replacements.requestFactory = v
 	r.t.Cleanup(func() {
+		if !m.replacements.serverSingleton {
+			m.serverSingletonLazy.Reset()
+		}
 		m.replacements.requestFactory = nil
 	})
 }
@@ -123,8 +135,14 @@ func (r newmanReplacer) RequestFactory(v func() (*Request, error)) {
 // Singletons that keep a value of it are built again.
 func (r newmanReplacer) AdminRequestFactory(v func() (*Request, error)) {
 	m := r.modules()
+	if !m.replacements.serverSingleton {
+		m.serverSingletonLazy.Reset()
+	}
 	m.replacements.adminRequestFactory = v
 	r.t.Cleanup(func() {
+		if !m.replacements.serverSingleton {
+			m.serverSingletonLazy.Reset()
+		}
 		m.replacements.adminRequestFactory = nil
 	})
 }

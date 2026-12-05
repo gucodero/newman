@@ -137,6 +137,14 @@ func TestInaccessible(t *testing.T) {
 		{"struct{ A other; B hidden }", strct(other, hidden), "a.other"},
 		{"interface{ M(other); reader }", iface(method(fn(tuple(other), nil)), reader), "a.other"},
 
+		// A type without a name is another type when a different package
+		// writes it with an unexported field or method.
+		{"struct{ f int }", types.NewStruct([]*types.Var{types.NewField(token.NoPos, a, "f", intT, false)}, nil), "a.f"},
+		{"*struct{ f Shown }", types.NewPointer(types.NewStruct([]*types.Var{types.NewField(token.NoPos, a, "f", shown, false)}, nil)), "a.f"},
+		{"struct{ hidden }", types.NewStruct([]*types.Var{types.NewField(token.NoPos, a, "hidden", hidden, true)}, nil), "a.hidden"},
+		{"struct{ Shown }", types.NewStruct([]*types.Var{types.NewField(token.NoPos, a, "Shown", shown, true)}, nil), ""},
+		{"interface{ m() }", iface(methodNamed("m", fn(nil, nil))), "a.m"},
+		{"[]interface{ M(); m() }", types.NewSlice(iface(append(method(fn(nil, nil)), methodNamed("m", fn(nil, nil))...))), "a.m"},
 		{"Shown", shown, ""},
 		{"*Shown", types.NewPointer(shown), ""},
 		{"[]Shown", types.NewSlice(shown), ""},
@@ -186,6 +194,24 @@ func TestInaccessible(t *testing.T) {
 		}
 	})
 
+	// An exported type of an internal package can only be written where
+	// the package can be imported.
+	t.Run("internal package", func(t *testing.T) {
+		pg := types.NewPackage("example.com/a/internal/pg", "pg")
+		pool := types.NewSlice(named(pg, "Pool", types.NewStruct(nil, nil)))
+		for from, want := range map[string]string{
+			"example.com/out":           "pg.Pool",
+			"example.com/ab":            "pg.Pool",
+			"example.com/a":             "",
+			"example.com/a/store":       "",
+			"example.com/a/internal/pg": "",
+		} {
+			if got := objName(inaccessible(pool, types.NewPackage(from, "p"))); got != want {
+				t.Errorf("from %s: got %q, want %q", from, got, want)
+			}
+		}
+	})
+
 	// The unexported types of out are its own.
 	t.Run("declared in out", func(t *testing.T) {
 		local := types.NewMap(intT, named(out, "local", types.NewStruct(nil, nil)))
@@ -196,4 +222,35 @@ func TestInaccessible(t *testing.T) {
 			t.Errorf("from a: got %q, want %q", got, want)
 		}
 	})
+}
+
+func TestImportable(t *testing.T) {
+	for _, tt := range []struct {
+		path, from string
+		want       bool
+	}{
+		{"example.com/a/b", "example.com/x", true},
+		{"example.com/a/internal/b", "example.com/a", true},
+		{"example.com/a/internal/b", "example.com/a/c/d", true},
+		{"example.com/a/internal/b", "example.com/a/internal/b", true},
+		{"example.com/a/internal/b", "example.com/ab", false},
+		{"example.com/a/internal/b", "example.com", false},
+		{"example.com/a/internal", "example.com/a", true},
+		{"example.com/a/internal", "example.com/x", false},
+		// The last internal element is the one that restricts the most.
+		{"example.com/a/internal/b/internal/c", "example.com/a", false},
+		{"example.com/a/internal/b/internal/c", "example.com/a/internal/b/d", true},
+		// Not an element named internal.
+		{"example.com/a/internals/b", "example.com/x", true},
+		{"example.com/internalx", "example.com/x", true},
+		// The internal packages of the standard library.
+		{"internal/abi", "example.com/a", false},
+		{"internal", "example.com/a", false},
+		// A package given as files has no path to compare.
+		{"example.com/a/internal/b", "command-line-arguments", true},
+	} {
+		if got := importable(tt.path, tt.from); got != tt.want {
+			t.Errorf("importable(%q, %q) = %v, want %v", tt.path, tt.from, got, tt.want)
+		}
+	}
 }

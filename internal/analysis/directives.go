@@ -130,9 +130,17 @@ func collectDirectives(pkg *packages.Package, diags *diag.List) directiveSet {
 			if !ok {
 				continue
 			}
-			if ds := parseDirectives(pkg.Fset, list, diags); ds != nil {
-				out[fn] = ds
+			ds := parseDirectives(pkg.Fset, list, diags)
+			if ds == nil {
+				continue
 			}
+			if pkg.Types.Scope().Lookup(fn.Name()) != fn {
+				// init and _ are not in the scope of the package, where
+				// declarations.scan looks for functions.
+				misplaced(ds.pos, fn.Name(), diags)
+				continue
+			}
+			out[fn] = ds
 		}
 		for _, group := range file.Comments {
 			for _, c := range group.List {

@@ -42,8 +42,10 @@ type Provider struct {
 	// for everything else.
 	Closer Closer
 	// Input is the parameter of NewmanScope that provides this module, or nil
-	// for a constructor. Func is then NewmanScope.
-	Input *types.Var
+	// for a constructor. Func is then NewmanScope, and InputIndex the position
+	// of the parameter.
+	Input      *types.Var
+	InputIndex int
 	// Eager is set by //newman:eager on a singleton: runApp builds it before
 	// calling NewmanApplication.
 	Eager bool
@@ -148,7 +150,7 @@ func (p *Provider) KeyString() string {
 func (p *Provider) Describe() string {
 	switch p.Kind() {
 	case KindInput:
-		return fmt.Sprintf("%s (parameter %s of %s)", p.KeyString(), p.Input.Name(), p.Name())
+		return fmt.Sprintf("%s (parameter %s of %s)", p.KeyString(), p.InputLabel(), p.Name())
 	case KindBound:
 		return fmt.Sprintf("%s (%s, %s, //newman:bind)", p.KeyString(), p.Name(), p.Scope)
 	case KindCollection:
@@ -156,6 +158,10 @@ func (p *Provider) Describe() string {
 	}
 	return fmt.Sprintf("%s (%s, %s)", p.KeyString(), p.Name(), p.Scope)
 }
+
+// InputLabel names the parameter of NewmanScope of a scope input in
+// diagnostics, like Param.Label.
+func (p *Provider) InputLabel() string { return varLabel(p.Input, p.InputIndex) }
 
 // Application is the NewmanApplication entry point.
 type Application struct {
@@ -215,11 +221,15 @@ func (q Param) name() string {
 
 // Label names the parameter in diagnostics: its name, or #<index> when it has
 // none.
-func (q Param) Label() string {
-	if name := q.name(); name != "" && name != "_" {
-		return name
+func (q Param) Label() string { return varLabel(q.Var, q.Index) }
+
+// varLabel names a parameter in diagnostics: its name or, when it has none
+// or it is _, # and its position in the signature.
+func varLabel(v *types.Var, index int) string {
+	if v != nil && v.Name() != "" && v.Name() != "_" {
+		return v.Name()
 	}
-	return "#" + strconv.Itoa(q.Index)
+	return "#" + strconv.Itoa(index)
 }
 
 // newParams describes the parameters of a signature: each needs the module of

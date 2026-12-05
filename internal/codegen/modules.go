@@ -3,6 +3,7 @@ package codegen
 import (
 	"bytes"
 	"fmt"
+	"go/types"
 	"strings"
 
 	"github.com/gucodero/newman"
@@ -108,7 +109,9 @@ func (gen *generator) writeFactory(m *module) {
 func (gen *generator) writeCollection(m *module) {
 	decl, _ := m.receiver()
 	t := gen.typ(m.p.Type)
-	gen.printf("// %s provides %s (factory): every module of type %s.\n", m.method, t, gen.typ(m.p.Elem))
+	// The collection may be written without its element, through an alias.
+	elem := types.TypeString(m.p.Elem, gen.imports.inComment)
+	gen.printf("// %s provides %s (factory): every module of type %s.\n", m.method, t, elem)
 	gen.printf("func (%s) %s() (out %s, err error) {\n", decl, m.method, t)
 	elems := gen.g.Deps[m.p]
 	if len(elems) == 0 {
@@ -120,7 +123,7 @@ func (gen *generator) writeCollection(m *module) {
 	for i, e := range elems {
 		vals[i] = b.value(e, false)
 	}
-	gen.printf("return %s{%s}, nil\n}\n\n", t, strings.Join(vals, ", "))
+	gen.printf("return %s{%s}, nil\n}\n\n", gen.inBody(t, b.declared()...), strings.Join(vals, ", "))
 }
 
 // body renders the statements of the method of m that builds its value,
@@ -230,6 +233,7 @@ func (b *bodyWriter) value(dep *analysis.Provider, accounted bool) string {
 func (b *bodyWriter) args(p *analysis.Provider, accounted bool) []string {
 	args := make([]string, len(p.Params))
 	arg := 0
+	var closures []string // the types that the function literals spell
 	for i, d := range b.gen.g.Deps[p] {
 		q := p.Params[i]
 		switch {
@@ -237,14 +241,35 @@ func (b *bodyWriter) args(p *analysis.Provider, accounted bool) []string {
 			args[i] = argName(arg) // a parameter of the method
 			arg++
 		case q.Deferred && b.gen.modules[d].kind == kindInput:
-			args[i] = fmt.Sprintf("func() (%s, error) { return s.%s, nil }", b.gen.typ(d.Type), b.gen.modules[d].method)
+			t := b.gen.typ(d.Type)
+			closures = append(closures, t)
+			args[i] = fmt.Sprintf("func() (%s, error) { return s.%s, nil }", t, b.gen.modules[d].method)
 		case q.Deferred:
 			args[i] = b.recv(d) + "." + b.gen.modules[d].method
 		default:
 			args[i] = b.value(d, accounted)
 		}
 	}
+	// The statement that takes the arguments comes after the locals of all
+	// of them, and before the local that it may declare.
+	for _, t := range closures {
+		b.gen.inBody(t, b.declared()...)
+	}
 	return args
+}
+
+// declared returns the variables in scope in the next statement of the
+// method: its receiver, its results, its //newman:arg parameters and the
+// locals declared so far.
+func (b *bodyWriter) declared() []string {
+	vars := []string{b.m.recv(), "out", "err"}
+	for i := range b.m.p.ArgTypes() {
+		vars = append(vars, argName(i))
+	}
+	for i := range b.locals {
+		vars = append(vars, localName(i))
+	}
+	return vars
 }
 
 // recv returns the expression on which to call the method of dep.

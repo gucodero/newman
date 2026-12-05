@@ -106,7 +106,7 @@ Then: `go generate ./... && go run .`
 - `multiple providers for T` (default) or `multiple providers for T named "id"`.
 - `no default provider for T` when T only has named providers (choose one with `//newman:inject`); `no provider for T named "id"`.
 - directive errors: unknown directive (with a suggestion), invalid identifier, malformed inject pair, inject naming an unknown parameter, directive not right above a function, `// newman:` with a space, directives on non-constructors, `//newman:named` on NewmanApplication.
-- invalid signatures (variadic, generic, wrong results), unexported constructors/types from other packages, multiple NewmanApplication, reserved identifiers.
+- invalid signatures (variadic, generic, wrong results), unexported constructors/types from other packages (also an unexported field or method of an unnamed type), constructors/types of an `internal` package that the output package cannot import, multiple NewmanApplication, reserved identifiers, a type of the output package named like a variable of the generated code where the variable would hide it (`m`, `s`, `out`, `err`, `r`, `v`, `p0`, `a0`...).
 - warning: singleton depends on factory (suggests newman.Provider).
 - `singleton X cannot depend on T (..., scoped), which is scoped` with `path: ...`; same for NewmanApplication. NewmanScope errors: must return nothing, same type twice, Provider parameter, directives, declared outside the output package, declared in several packages.
 - `constructor X must not return newman.Provider[T]` (or Provider1..3, or newman.All[T]).

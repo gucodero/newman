@@ -15,3 +15,5 @@ main.go:64:1: newman: //newman:bind needs at least one interface type: //newman:
 main.go:67:1: newman: //newman:arg needs at least one parameter: //newman:arg <parameter>
 main.go:71:1: newman: duplicate //newman:eager
 main.go:74:1: newman: unknown directive //newman:frobnicate; the directives are //newman:named, //newman:inject, //newman:eager, //newman:bind, //newman:arg
+main.go:79:1: newman: newman directives are only allowed on constructors (New<Name>Factory, New<Name>Singleton, New<Name>Scoped) and on NewmanApplication; init is neither
+main.go:82:1: newman: newman directives are only allowed on constructors (New<Name>Factory, New<Name>Singleton, New<Name>Scoped) and on NewmanApplication; _ is neither

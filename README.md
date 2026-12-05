@@ -722,12 +722,17 @@ main.go:25:1: newman: //newman:bind Putter: main.NewESingleton returns main.T, w
 main.go:59:35: newman: warning: newman.All[main.Plugin] is empty: no module provides main.Plugin
 ```
 
-Otros: constructores o tipos no exportados de otros paquetes, constructores en
-otro paquete `main`, más de un `NewmanApplication` o `NewmanScope`,
-identificadores reservados (`runApp`, `newmanContainer`, `newmanClose`,
-`newmanReplace`, `newmanReplacer`, `newmanReplacements`, `newmanModules`,
-`newmanInstance`, `newmanBeginScope`, `newmanScope`) declarados por el
-usuario, y cualquier error de compilación propio del código analizado.
+Otros: constructores o tipos no exportados de otros paquetes (también un
+campo o un método no exportado de un tipo sin nombre, como `struct{ f int }`),
+constructores o tipos de un paquete `internal` que el paquete del archivo
+generado no puede importar, constructores en otro paquete `main`, más de un
+`NewmanApplication` o `NewmanScope`, identificadores reservados (`runApp`,
+`newmanContainer`, `newmanClose`, `newmanReplace`, `newmanReplacer`,
+`newmanReplacements`, `newmanModules`, `newmanInstance`, `newmanBeginScope`,
+`newmanScope`) declarados por el usuario, un tipo del paquete llamado como una
+variable del código generado justo donde esa variable lo ocultaría (`m`, `s`,
+`out`, `err`, `r`, `v`, `p0`, `a0`…), y cualquier error de compilación propio
+del código analizado.
 
 ## Errores en tiempo de ejecución
 
@@ -1013,7 +1018,8 @@ newman/                 runtime (sólo stdlib): Container, Lazy[T], Bind, Resolv
 cmd/newman/             CLI usada desde //go:generate
 internal/analysis/      paso 1: go/packages + go/types → constructores, NewmanApplication y NewmanScope
 internal/depgraph/      paso 2: DAG con github.com/dominikbraun/graph (PreventCycles,
-                        ShortestPath para reconstruir ciclos, StableTopologicalSort, DOT)
+                        ShortestPath para reconstruir ciclos, StableTopologicalSort) y
+                        el grafo en DOT, escrito en un orden fijo
 internal/codegen/       paso 3: genera newman_gen.go (módulos, container, runApp, scope) + gofmt
 internal/generator/     orquesta los tres pasos y elige el paquete de salida
 internal/diag/          diagnósticos estilo compilador
@@ -1042,12 +1048,15 @@ go run ./examples/multipkg
 APP_DSN=invalid go run ./examples/multipkg   # newman: config.NewConfigSingleton: APP_DSN is invalid
 
 go test ./...                  # incluye un test que falla si los newman_gen.go están desactualizados
-go test ./internal/generator -update   # reescribe los newman_gen.go de los ejemplos
+go test ./internal/generator -update   # reescribe los newman_gen.go de los ejemplos y los .golden de los fixtures
 ```
 
 Las pruebas del generador cargan cada fixture con `go/packages`, generan el
 código y lo vuelven a type-checkear mediante *overlays*, de modo que se
-verifica que el código generado compila sin escribir nada en disco.
+verifica que el código generado compila sin escribir nada en disco. Además
+comparan el código, los avisos y los diagnósticos de cada fixture con sus
+archivos `.golden`: cualquier cambio de la salida, buscado o no, aparece en el
+diff del commit.
 
 ## Benchmarks
 
