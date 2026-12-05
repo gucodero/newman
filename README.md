@@ -1,4 +1,6 @@
-![Newman: dependency injection for Go](doc/logo.jpeg)
+<h1 align="center"><img src="doc/gopher-logo.svg" alt="newman" width="200"></h1>
+
+<img src="doc/gopher.svg" alt="El gopher de newman: un constructor con casco y llave inglesa" width="150" align="right">
 
 Inyector de dependencias para Go basado en **convención de nombres** y
 **generación de código**.
