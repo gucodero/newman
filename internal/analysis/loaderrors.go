@@ -59,11 +59,18 @@ func reportCompilerOutput(msg string, rules []*config.Rule, diags *diag.List) {
 	}
 }
 
+// refersToGenerated reports whether msg is the error of the compiler for an
+// identifier that the generated files declare.
 func refersToGenerated(msg string, rules []*config.Rule) bool {
 	name, ok := strings.CutPrefix(msg, "undefined: ")
-	if !ok {
-		return false
-	}
+	return ok && Declares(name, rules)
+}
+
+// Declares reports whether name is an identifier that the generated files
+// declare: one of GeneratedIdents, or the constructor of a struct module that
+// rules make. name is as the compiler writes it in "undefined: name", with
+// the package when the code qualifies it ("users.NewController").
+func Declares(name string, rules []*config.Rule) bool {
 	if i := strings.LastIndexByte(name, '.'); i >= 0 {
 		name = name[i+1:]
 	}

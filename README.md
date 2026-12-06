@@ -1385,6 +1385,38 @@ orquesta, y `res.Program` es lo mismo que imprime `-inspect`: con él, otro
 generador sabe cómo llamar a cada módulo desde el paquete de salida. Los
 `Diagnostic` tienen la misma forma JSON que los de tagman.
 
+Para el generador que corre **antes** que newman, sin sus archivos:
+
+- `gen.DefaultFilename` (`newman_gen.go`), `gen.StructsFilename`
+  (`newman_structs_gen.go`) y `gen.Header` (la primera línea de todo archivo
+  generado) dicen qué archivos son de newman, y `gen.IsGenerated(src)`, si un
+  archivo con uno de esos nombres lo generó newman: empieza con esa línea.
+  Con ellos se dejan fuera los que están en disco, que pueden estar
+  desactualizados: newman lo hace en los paquetes de los patrones y en los del
+  módulo principal que esos importan, no en los de otros módulos. Con `Output`
+  (`-out`), el archivo principal se llama como diga `Output`, y también se deja
+  fuera.
+- `gen.Declares(cfg)` devuelve una función que dice si un identificador lo
+  declaran los archivos que newman genera para `cfg`: los de `newman_gen.go`
+  (`runApp`, `newmanContainer`, `newmanBeginScope`...) y los constructores
+  `New<T>` o `new<T>` de las reglas `structs` del `newman.yaml` que `Run` lee
+  con ese `cfg`. Es lo que newman tolera como `undefined` mientras analiza, y
+  sirve para que el generador anterior tolere lo mismo:
+
+  ```go
+  tagman.Config{Dir: dir, Patterns: patrones, Pending: gen.Declares(cfg)}
+  ```
+
+  Recibe el nombre como lo escribe el compilador, con o sin el paquete
+  (`users.NewUsersController`). Lee `newman.yaml` una vez, al llamarla, y no
+  carga paquetes: responde solo por el nombre, así que acepta lo que newman
+  **puede** declarar (`newmanBeginScope` aunque no haya scopes;
+  `NewUsersController` en cualquier paquete si una regla tiene
+  `structs: "*Controller"`, sin mirar su `packages`) y nada que solo se le
+  parezca (`newmanOtro`, el `New<T>` de un tipo sin regla). Sin `newman.yaml`,
+  o con uno que no se puede leer o tiene errores, quedan solo los de
+  `newman_gen.go`; el problema lo reporta `Run`.
+
 ## Cambios incompatibles
 
 - **v0.6.0:**
