@@ -1430,6 +1430,17 @@ Para el generador que corre **antes** que newman, sin sus archivos:
   o con uno que no se puede leer o tiene errores, quedan solo los de
   `newman_gen.go`; el problema lo reporta `Run`.
 
+Para validar una edición de `newman.yaml` en memoria, usa
+`gen.ParseConfig(path, data)`. Devuelve un `*gen.ConfigFile` con las reglas en
+el orden del archivo y sus posiciones, o `nil` con los mismos diagnósticos de
+configuración que `Run` (NM601). Usa `path` en las posiciones, analiza los bytes
+recibidos y no lee ni escribe archivos ni carga paquetes.
+`rule.MatchesStruct(name, pkgPath)` comprueba los patrones de nombre e importación
+igual que newman al generar. `gen.FindConfig(dir)` devuelve la ruta absoluta del
+archivo que aplicaría `Run`, o una ruta vacía si no encuentra uno hasta la raíz
+del módulo (el primer directorio con `go.mod`; sin ninguno, hasta la raíz del
+sistema de archivos).
+
 ## Cambios incompatibles
 
 - **v0.8.0:** Las apps con colisiones de nombres base en capas de

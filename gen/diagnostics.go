@@ -15,8 +15,8 @@ import (
 // -json`, which tagman shares, so that a tool that runs both reads them
 // alike.
 type Diagnostic struct {
-	// File is an absolute path; File, Line and Column are empty when the
-	// problem has no position.
+	// File is an absolute path for Run and the supplied path for ParseConfig.
+	// File, Line and Column are empty when the problem has no position.
 	File     string   `json:"file,omitempty"`
 	Line     int      `json:"line,omitempty"`
 	Column   int      `json:"column,omitempty"`
