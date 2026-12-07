@@ -799,8 +799,9 @@ Si ya cerrabas a mano en `NewmanApplication`, quita ese cierre: un segundo
 
 En un test del paquete de `NewmanApplication`, `newmanReplace(t)` (generado)
 reemplaza cualquier módulo hasta que el test termina, sin tocar los
-constructores. Tiene un método por módulo, con el nombre del constructor sin
-`New`:
+constructores. Cada método toma como nombre base el del constructor sin
+`New`. Para los enlaces de `//newman:bind`, el nombre base incluye al final
+`As<Interfaz>`:
 
 ```go
 func TestReport(t *testing.T) {
@@ -817,6 +818,18 @@ func TestReport(t *testing.T) {
 	...
 }
 ```
+
+Si varios módulos tienen el mismo nombre base, newman añade un prefijo.
+Para constructores en `<módulo Go>/internal/<feature>/` en las capas
+`domain`, `usecase`, `data`, `data/datasource` o `api`, el prefijo es el
+nombre del directorio de la feature en PascalCase. Por ejemplo,
+`orders/usecase.NewCreateOrderUseCase` y
+`returns/usecase.NewCreateOrderUseCase` se reemplazan con
+`OrdersCreateOrderUseCase` y `ReturnsCreateOrderUseCase`. En los demás
+paquetes se usa el nombre declarado del paquete. Newman reserva los nombres
+que se conservan y resuelve las colisiones restantes con sufijos numéricos
+en orden estable. La misma asignación se usa en los nombres internos del
+código generado.
 
 - **Llega a todas partes**: `runApp`, los providers, el container y cualquier
   módulo que dependa del reemplazado, también una factory que otra escribía
@@ -1418,6 +1431,13 @@ Para el generador que corre **antes** que newman, sin sus archivos:
   `newman_gen.go`; el problema lo reporta `Run`.
 
 ## Cambios incompatibles
+
+- **v0.8.0:** Las apps con colisiones de nombres base en capas de
+  `internal/<feature>/` deben regenerar y actualizar sus llamadas a
+  `newmanReplace(t)` con los [nombres cualificados por feature](#reemplazar-módulos-en-pruebas).
+  Para esos módulos también cambian los campos `method` y `replacer` de
+  `Result.Program` del paquete `gen` y de la salida de `-inspect`.
+  Los nombres de módulos sin colisión se conservan.
 
 - **v0.6.0:**
   - El paquete `internal/generator` pasa a ser el paquete público `gen`, con

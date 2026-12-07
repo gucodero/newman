@@ -328,6 +328,11 @@ func TestGenerateCompiles(t *testing.T) {
 			// The module named Close does not take the name close.
 			"func (m *newmanModules) close2() (*Close, error) {",
 		}},
+		{"feature_names", "", []string{
+			"func (m *newmanModules) orderHistoryCreateOrderUseCase()",
+			"func (m *newmanModules) returnsRepositorySingletonAsStore()",
+			"orderHistorySourceSingleton2Lazy",
+		}},
 		{"scopeclash", "", []string{
 			// The second value takes the name input1, which the first one
 			// has; the third is named like a module and the fourth like End.
@@ -411,6 +416,9 @@ func TestGenerateCompiles(t *testing.T) {
 				}
 			}
 			typeCheck(t, dir, res)
+			if tt.fixture == "feature_names" {
+				goWithGenerated(t, dir, res, "test")
+			}
 		})
 	}
 }
@@ -811,16 +819,15 @@ replaced: / /fake /health /users /fake
 			if tt.check != nil {
 				tt.check(t, res)
 			}
-			if out := runWithGenerated(t, dir, res); out != tt.want {
+			if out := goWithGenerated(t, dir, res, "run"); out != tt.want {
 				t.Errorf("output:\n%s\nwant:\n%s", out, tt.want)
 			}
 		})
 	}
 }
 
-// runWithGenerated runs the program in dir with res overlaid as its generated
-// file and returns its output.
-func runWithGenerated(t *testing.T, dir string, res *Result) string {
+// goWithGenerated runs a Go subcommand with the generated files overlaid.
+func goWithGenerated(t *testing.T, dir string, res *Result, subcommand string) string {
 	t.Helper()
 	tmp := t.TempDir()
 	gen := filepath.Join(tmp, DefaultFilename)
@@ -843,11 +850,11 @@ func runWithGenerated(t *testing.T, dir string, res *Result) string {
 	if err := os.WriteFile(ov, overlay, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("go", "run", "-overlay", ov, ".")
+	cmd := exec.Command("go", subcommand, "-overlay", ov, ".")
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("go run: %v\n%s", err, out)
+		t.Fatalf("go %s: %v\n%s", subcommand, err, out)
 	}
 	return string(out)
 }
