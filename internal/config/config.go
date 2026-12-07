@@ -114,7 +114,7 @@ func matchPackage(pattern, pkg string) bool {
 // Load finds and reads the configuration file of dir. It returns nil when
 // there is none, and the problems of the file as diagnostics.
 func Load(dir string) (*File, diag.List, error) {
-	p, err := find(dir)
+	p, err := Find(dir)
 	if err != nil || p == "" {
 		return nil, nil, err
 	}
@@ -126,8 +126,8 @@ func Load(dir string) (*File, diag.List, error) {
 	return f, diags, nil
 }
 
-// find returns the path of the file that applies to dir, or "".
-func find(dir string) (string, error) {
+// Find returns the path of the file that applies to dir, or "".
+func Find(dir string) (string, error) {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
 		return "", err
