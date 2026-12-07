@@ -156,7 +156,7 @@ func loadPackages(cfg Config) ([]*packages.Package, map[string][]byte, string, d
 	pcfg := &packages.Config{
 		Context: cfg.Context,
 		Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax |
-			packages.NeedTypes | packages.NeedTypesInfo | packages.NeedImports,
+			packages.NeedTypes | packages.NeedTypesInfo | packages.NeedImports | packages.NeedModule,
 		Dir:        cfg.Dir,
 		BuildFlags: []string{tags},
 		Overlay:    overlay,

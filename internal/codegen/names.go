@@ -3,6 +3,7 @@ package codegen
 import (
 	"go/types"
 	"strconv"
+	"strings"
 	"unicode"
 	"unicode/utf8"
 
@@ -13,7 +14,7 @@ import (
 
 // nameModules picks a unique method name for each provider, derived from its
 // constructor name: NewUserRepositorySingleton -> userRepositorySingleton.
-// Clashes are resolved by prefixing the package name, then by a number.
+// Clashes are resolved by prefixing the feature or package name, then by a number.
 func (gen *generator) nameModules() {
 	// The fixed members of newmanModules and newmanScope and their
 	// receivers. Module methods cannot take these names, because of how they
@@ -31,6 +32,9 @@ func (gen *generator) nameModules() {
 			count[baseName(p)]++
 		}
 	}
+	qualified := make(map[*analysis.Provider]string)
+	// Assign legacy names first so a feature prefix cannot rename a module
+	// that keeps its name, even when the legacy name already has a suffix.
 	for _, p := range gen.g.Order {
 		if p.Kind() == analysis.KindInput {
 			gen.modules[p] = &module{p: p, kind: kindOf(p), inScope: gen.g.InScope[p]}
@@ -38,25 +42,71 @@ func (gen *generator) nameModules() {
 		}
 		name := baseName(p)
 		if count[name] > 1 && p.Kind() != analysis.KindCollection {
+			if prefix := featurePrefix(p); prefix != "" {
+				qualified[p] = lowerCamel(prefix + upperFirst(name))
+			}
 			name = lowerCamel(upperFirst(p.Func.Pkg().Name()) + upperFirst(name))
 		}
-		unique := name
-		for i := 2; used[unique] || used["build"+upperFirst(unique)] || used[unique+"Lazy"]; i++ {
-			unique = name + strconv.Itoa(i)
-		}
-		m := &module{p: p, kind: kindOf(p), inScope: gen.g.InScope[p], method: unique,
-			build: "build" + upperFirst(unique), replacer: replacerName(p, unique)}
-		used[unique], used[m.build] = true, true
-		if m.cached() {
-			m.field = unique + "Lazy"
-			used[m.field] = true
-		}
-		gen.modules[p] = m
+		gen.assignModuleName(p, name, used)
 	}
 	gen.nameInputs(used)
+	for p := range qualified {
+		m := gen.modules[p]
+		delete(used, m.method)
+		delete(used, m.build)
+		if m.field != "" {
+			delete(used, m.field)
+		}
+	}
 	for _, p := range gen.g.Order {
+		if name, ok := qualified[p]; ok {
+			gen.assignModuleName(p, name, used)
+		}
 		gen.order = append(gen.order, gen.modules[p])
 	}
+}
+
+func (gen *generator) assignModuleName(p *analysis.Provider, name string, used map[string]bool) {
+	unique := name
+	for i := 2; used[unique] || used["build"+upperFirst(unique)] || used[unique+"Lazy"]; i++ {
+		unique = name + strconv.Itoa(i)
+	}
+	m := &module{p: p, kind: kindOf(p), inScope: gen.g.InScope[p], method: unique,
+		build: "build" + upperFirst(unique), replacer: replacerName(p, unique)}
+	used[unique], used[m.build] = true, true
+	if m.cached() {
+		m.field = unique + "Lazy"
+		used[m.field] = true
+	}
+	gen.modules[p] = m
+}
+
+// featurePrefix identifies a layer relative to the constructor's own module.
+func featurePrefix(p *analysis.Provider) string {
+	if p.Package == nil || p.Package.Module == nil {
+		return ""
+	}
+	rel, ok := strings.CutPrefix(p.Func.Pkg().Path(), p.Package.Module.Path+"/internal/")
+	if !ok {
+		return ""
+	}
+	feature, layer, _ := strings.Cut(rel, "/")
+	switch layer {
+	case "domain", "usecase", "data", "data/datasource", "api":
+	default:
+		return ""
+	}
+	var prefix strings.Builder
+	for _, word := range strings.FieldsFunc(feature, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	}) {
+		prefix.WriteString(upperFirst(word))
+	}
+	name := prefix.String()
+	if r, _ := utf8.DecodeRuneInString(name); unicode.IsDigit(r) {
+		return "Module" + name
+	}
+	return name
 }
 
 // nameInputs names the values of NewmanScope after its parameters, as fields

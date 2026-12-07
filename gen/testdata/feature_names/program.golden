@@ -1,0 +1,236 @@
+{
+  "package": "example.com/features",
+  "application": {
+    "func": "example.com/features.NewmanApplication",
+    "file": "app.go",
+    "line": 13,
+    "column": 6,
+    "params": [
+      {
+        "param": "#0",
+        "module": 9,
+        "via": "value"
+      },
+      {
+        "param": "#1",
+        "module": 8,
+        "via": "value"
+      },
+      {
+        "param": "#2",
+        "module": 7,
+        "via": "value"
+      }
+    ]
+  },
+  "modules": [
+    {
+      "id": 0,
+      "type": "*example.com/features/internal/returns/data/datasource.Source",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "example.com/features/internal/returns/data/datasource.NewSourceSingleton",
+      "file": "internal/returns/data/datasource/source.go",
+      "line": 5,
+      "column": 6,
+      "dependencies": [],
+      "method": "returnsSourceSingleton",
+      "replacer": "ReturnsSourceSingleton"
+    },
+    {
+      "id": 1,
+      "type": "*example.com/features/internal/order-history/data/datasource.Source",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "example.com/features/internal/order-history/data/datasource.NewSourceSingleton",
+      "file": "internal/order-history/data/datasource/source.go",
+      "line": 5,
+      "column": 6,
+      "dependencies": [],
+      "method": "orderHistorySourceSingleton2",
+      "replacer": "OrderHistorySourceSingleton2"
+    },
+    {
+      "id": 2,
+      "type": "*example.com/features/internal/returns/data.Repository",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "example.com/features/internal/returns/data.NewRepositorySingleton",
+      "file": "internal/returns/data/repository.go",
+      "line": 16,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "source",
+          "module": 0,
+          "via": "value"
+        }
+      ],
+      "method": "returnsRepositorySingleton",
+      "replacer": "ReturnsRepositorySingleton"
+    },
+    {
+      "id": 3,
+      "type": "*example.com/features/internal/order-history/data.Repository",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "example.com/features/internal/order-history/data.NewRepositorySingleton",
+      "file": "internal/order-history/data/repository.go",
+      "line": 16,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "source",
+          "module": 1,
+          "via": "value"
+        }
+      ],
+      "method": "orderHistoryRepositorySingleton",
+      "replacer": "OrderHistoryRepositorySingleton"
+    },
+    {
+      "id": 4,
+      "type": "*example.com/features/internal/order-history/usecase.Foo",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "example.com/features/internal/order-history/usecase.NewFooSingleton",
+      "file": "internal/order-history/usecase/foo.go",
+      "line": 5,
+      "column": 6,
+      "dependencies": [],
+      "method": "orderHistoryFooSingleton",
+      "replacer": "OrderHistoryFooSingleton"
+    },
+    {
+      "id": 5,
+      "type": "example.com/features/internal/returns/data.Store",
+      "kind": "bound",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "example.com/features/internal/returns/data.NewRepositorySingleton",
+      "file": "internal/returns/data/repository.go",
+      "line": 15,
+      "column": 1,
+      "dependencies": [
+        {
+          "module": 2,
+          "via": "value"
+        }
+      ],
+      "method": "returnsRepositorySingletonAsStore",
+      "replacer": "ReturnsRepositorySingletonAsStore"
+    },
+    {
+      "id": 6,
+      "type": "example.com/features/internal/order-history/data.Store",
+      "kind": "bound",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "example.com/features/internal/order-history/data.NewRepositorySingleton",
+      "file": "internal/order-history/data/repository.go",
+      "line": 15,
+      "column": 1,
+      "dependencies": [
+        {
+          "module": 3,
+          "via": "value"
+        }
+      ],
+      "method": "orderHistoryRepositorySingletonAsStore",
+      "replacer": "OrderHistoryRepositorySingletonAsStore"
+    },
+    {
+      "id": 7,
+      "type": "*example.com/features/shared/usecase.Foo",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "example.com/features/shared/usecase.NewFooSingleton",
+      "file": "shared/usecase/foo.go",
+      "line": 9,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "orderFoo",
+          "module": 4,
+          "via": "value"
+        }
+      ],
+      "method": "usecaseFooSingleton2",
+      "replacer": "UsecaseFooSingleton2"
+    },
+    {
+      "id": 8,
+      "type": "*example.com/features/internal/returns/usecase.CreateOrderUseCase",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "example.com/features/internal/returns/usecase.NewCreateOrderUseCase",
+      "file": "internal/returns/usecase/order.go",
+      "line": 9,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "store",
+          "module": 5,
+          "via": "value"
+        }
+      ],
+      "method": "returnsCreateOrderUseCase",
+      "replacer": "ReturnsCreateOrderUseCase"
+    },
+    {
+      "id": 9,
+      "type": "*example.com/features/internal/order-history/usecase.CreateOrderUseCase",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "example.com/features/internal/order-history/usecase.NewCreateOrderUseCase",
+      "file": "internal/order-history/usecase/order.go",
+      "line": 9,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "store",
+          "module": 6,
+          "via": "value"
+        }
+      ],
+      "method": "orderHistoryCreateOrderUseCase",
+      "replacer": "OrderHistoryCreateOrderUseCase"
+    },
+    {
+      "id": 10,
+      "type": "*example.com/features/internal/order-history/usecase.ListOrdersUseCase",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "example.com/features/internal/order-history/usecase.NewListOrdersUseCase",
+      "file": "internal/order-history/usecase/order.go",
+      "line": 15,
+      "column": 6,
+      "dependencies": [],
+      "method": "listOrdersUseCase",
+      "replacer": "ListOrdersUseCase"
+    },
+    {
+      "id": 11,
+      "type": "*example.com/features.ReservedSource",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "example.com/features.NewOrderHistorySourceSingleton",
+      "file": "app.go",
+      "line": 11,
+      "column": 6,
+      "dependencies": [],
+      "method": "orderHistorySourceSingleton",
+      "replacer": "OrderHistorySourceSingleton"
+    }
+  ]
+}
