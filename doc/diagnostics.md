@@ -21,6 +21,8 @@ Este archivo se genera desde `internal/diag/codes.go`
 | [NM003](#nm003) | error | No hay NewmanApplication ni NewmanScope |
 | [NM004](#nm004) | error | El directorio de -out no tiene ningún paquete escaneado |
 | [NM005](#nm005) | error | -out está en otro paquete que NewmanApplication |
+| [NM006](#nm006) | error | El paquete de destino no se escaneó |
+| [NM007](#nm007) | error | La salida no corresponde al paquete de destino |
 | [NM101](#nm101) | error | El constructor no devuelve T ni (T, error) |
 | [NM102](#nm102) | error | El constructor devuelve un newman.Provider |
 | [NM103](#nm103) | error | El constructor devuelve un newman.All |
@@ -56,6 +58,8 @@ Este archivo se genera desde `internal/diag/codes.go`
 | [NM406](#nm406) | error | Una colección no puede tener módulos con argumentos |
 | [NM407](#nm407) | error | El parámetro no coincide con los argumentos del módulo |
 | [NM408](#nm408) | warning | Colección vacía |
+| [NM409](#nm409) | error | La raíz no corresponde a un módulo del destino |
+| [NM410](#nm410) | error | La clave de raíz coincide con varios tipos distintos |
 | [NM501](#nm501) | error | Un módulo dura más que el scope del que depende |
 | [NM502](#nm502) | warning | Un singleton retiene una factory |
 | [NM601](#nm601) | error | newman.yaml mal escrito |
@@ -114,6 +118,23 @@ quedaría fuera de su alcance y el programa no compilaría.
 
 Quita `-out` para generar junto a `NewmanApplication`, o pon la ruta en el
 directorio de su paquete.
+
+<a id="nm006"></a>
+
+## NM006: El paquete de destino no se escaneó
+
+El import path de `gen.Config.TargetPackage` tiene que corresponder a
+un paquete escaneado. Incluye el paquete en los patrones de generación y
+comprueba que sus archivos estén habilitados con los tags actuales.
+
+<a id="nm007"></a>
+
+## NM007: La salida no corresponde al paquete de destino
+
+Con `TargetPackage`, el archivo indicado en `Output` debe estar
+en el directorio del destino y tener un nombre distinto del archivo de
+constructores compartido. Deja `Output` vacío para usar
+`newman_gen.go` en el destino.
 
 <a id="nm101"></a>
 
@@ -474,6 +495,23 @@ Ajusta el tipo del parámetro a lo que el mensaje indica.
 Ningún módulo provee el tipo de un `newman.All[T]`, así que siempre llegará
 vacío. Suele ser un tipo equivocado (con o sin puntero) o un constructor que
 falta.
+
+<a id="nm409"></a>
+
+## NM409: La raíz no corresponde a un módulo del destino
+
+Una clave de `gen.Config.Roots` debe identificar un módulo candidato
+por su tipo con import paths completos y su identificador Newman (vacío para
+el módulo por defecto). Corrige la clave o incorpora al destino el
+constructor que provee el módulo.
+
+<a id="nm410"></a>
+
+## NM410: La clave de raíz coincide con varios tipos distintos
+
+Tipos distintos pueden tener la misma representación textual, por ejemplo
+structs sin nombre con campos no exportados de paquetes distintos. Usa un
+tipo nombrado distinto o un identificador Newman para elegir el módulo.
 
 <a id="nm501"></a>
 

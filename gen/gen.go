@@ -53,7 +53,9 @@ const Header = analysis.Header
 // DefaultFilename, StructsFilename or, with Config.Output, the base name of
 // Output, in the packages of the patterns and in those of the main module
 // that they import; generated files of other modules stay. It writes again
-// the output file and the StructsFilename of the packages it scans.
+// the output file and the StructsFilename of the packages it scans. With
+// Config.TargetPackage, only that package's graph and scanned packages'
+// constructor files are left out.
 func IsGenerated(src []byte) bool { return analysis.IsGenerated(src) }
 
 // Config configures a generator run.
@@ -65,10 +67,18 @@ type Config struct {
 	Patterns []string
 	// Tags are build tags, added to those of GOFLAGS.
 	Tags []string
-	// Output is the path of the generated file. Empty means newman_gen.go in
-	// the directory of the package that declares NewmanApplication, or else
-	// NewmanScope.
+	// Output is the path of the generated graph file. With TargetPackage, it
+	// must be in that package and defaults to newman_gen.go there. Otherwise,
+	// it defaults to newman_gen.go next to NewmanApplication or NewmanScope.
 	Output string
+	// TargetPackage is the import path of a scanned package. When set, only
+	// that package supplies NewmanApplication and NewmanScope and receives
+	// the graph. Constructors in other main packages are not candidates.
+	TargetPackage string
+	// Roots selects the modules to generate, including their transitive
+	// dependencies and the selected entry's modules. Nil keeps all candidates;
+	// an empty non-nil slice keeps only the entry's dependencies and scope inputs.
+	Roots []ModuleKey
 	// Overlay holds files that are not written yet, by absolute path: the
 	// output of a generator that ran before, which newman sees as if it were
 	// on disk.
@@ -184,13 +194,14 @@ func run(ctx context.Context, cfg Config) (*Result, error) {
 		output = filepath.Join(dir, output)
 	}
 	prog, adiags, err := analysis.Load(analysis.Config{
-		Context:  ctx,
-		Dir:      dir,
-		Patterns: cfg.Patterns,
-		Tags:     cfg.Tags,
-		Rules:    rules,
-		Overlay:  cfg.Overlay,
-		Output:   output,
+		Context:       ctx,
+		Dir:           dir,
+		Patterns:      cfg.Patterns,
+		Tags:          cfg.Tags,
+		Rules:         rules,
+		Overlay:       cfg.Overlay,
+		Output:        output,
+		TargetPackage: cfg.TargetPackage,
 	})
 	if err != nil {
 		return nil, err
@@ -203,18 +214,33 @@ func run(ctx context.Context, cfg Config) (*Result, error) {
 	out, path := outputPackage(prog, dir, cfg.Output, &diags)
 	if out != nil {
 		checkReserved(out, &diags)
-		diags = append(diags, analysis.CheckAccess(prog, out.Types)...)
+		if cfg.Roots == nil {
+			diags = append(diags, analysis.CheckAccess(prog, out.Types)...)
+		}
 	}
 	if diags.HasErrors() {
 		return nil, diags
 	}
 
-	g, gdiags := depgraph.Build(prog)
+	g, gdiags := depgraph.BuildRoots(prog, cfg.Roots)
 	diags = append(diags, gdiags...)
 	if diags.HasErrors() {
 		return nil, diags
 	}
 
+	if cfg.Roots != nil {
+		selected := *prog
+		selected.Providers = nil
+		for _, p := range prog.Providers {
+			if _, ok := g.Deps[p]; ok {
+				selected.Providers = append(selected.Providers, p)
+			}
+		}
+		diags = append(diags, analysis.CheckAccess(&selected, out.Types)...)
+		if diags.HasErrors() {
+			return nil, diags
+		}
+	}
 	src, err := codegen.Generate(g, out)
 	var l diag.List
 	if errors.As(err, &l) {
@@ -223,7 +249,7 @@ func run(ctx context.Context, cfg Config) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	files, err := structFiles(prog, g)
+	files, err := structFiles(prog)
 	if err != nil {
 		return nil, err
 	}
@@ -305,6 +331,24 @@ func verify(ctx context.Context, dir string, cfg Config, prog *analysis.Program,
 		}
 	}
 	patterns := cfg.Patterns
+	if prog.Target != nil {
+		patterns = []string{prog.Target.PkgPath}
+		changed := make(map[string]File, len(res.Files))
+		for _, f := range res.Files {
+			changed[f.Path] = f
+		}
+		for _, pkg := range prog.Packages {
+			path := filepath.Join(packageDir(pkg), StructsFilename)
+			if f, ok := changed[path]; ok {
+				if f.Source == nil {
+					overlay[path] = fmt.Appendf(nil, "package %s\n", pkg.Name)
+				}
+				if pkg != prog.Target {
+					patterns = append(patterns, pkg.PkgPath)
+				}
+			}
+		}
+	}
 	if len(patterns) == 0 {
 		patterns = []string{"."}
 	}
@@ -320,11 +364,16 @@ func verify(ctx context.Context, dir string, cfg Config, prog *analysis.Program,
 	}
 	var diags diag.List
 	packages.Visit(pkgs, nil, func(pkg *packages.Package) {
+		pendingGraph := prog.Target != nil && pkg.PkgPath != prog.Target.PkgPath &&
+			pkg.Name == "main" && !hasGeneratedGraph(pkg, overlay)
 		for _, e := range pkg.Errors {
 			pos := analysis.ParsePos(e.Pos)
 			if generated[pos.Filename] {
 				d := diags.Report(diag.Internal, pos, "the generated code does not compile: %s", e.Msg)
 				d.Details = []string{"this is a bug in newman; please report it with the code that produces it"}
+			} else if name, undefined := strings.CutPrefix(e.Msg, "undefined: "); pendingGraph &&
+				e.Kind == packages.TypeError && undefined && slices.Contains(analysis.GeneratedIdents, name) {
+				continue // This sibling main will get its own graph in a later run.
 			} else if e.Kind != packages.ListError || !strings.HasPrefix(e.Msg, "# ") {
 				diags.Report(diag.CompileError, pos, "%s", e.Msg)
 			}
@@ -333,10 +382,27 @@ func verify(ctx context.Context, dir string, cfg Config, prog *analysis.Program,
 	return diags, nil
 }
 
+// hasGeneratedGraph also recognizes a sibling graph written with a custom Output.
+func hasGeneratedGraph(pkg *packages.Package, overlay map[string][]byte) bool {
+	for _, path := range pkg.GoFiles {
+		if filepath.Base(path) == StructsFilename {
+			continue
+		}
+		src, ok := overlay[path]
+		if !ok {
+			src, _ = os.ReadFile(path)
+		}
+		if IsGenerated(src) {
+			return true
+		}
+	}
+	return false
+}
+
 // structFiles returns the constructors of the struct modules of each package,
 // and the files of the scanned packages that no longer have any.
-func structFiles(prog *analysis.Program, g *depgraph.Graph) ([]File, error) {
-	gen, err := codegen.Structs(g)
+func structFiles(prog *analysis.Program) ([]File, error) {
+	gen, err := codegen.Structs(prog.StructProviders)
 	if err != nil {
 		return nil, err
 	}
@@ -428,6 +494,21 @@ func writeFile(path string, src []byte) error {
 }
 
 func outputPackage(prog *analysis.Program, dir, output string, diags *diag.List) (*packages.Package, string) {
+	if target := prog.Target; target != nil {
+		targetDir := packageDir(target)
+		if output == "" {
+			return target, filepath.Join(targetDir, DefaultFilename)
+		}
+		if !filepath.IsAbs(output) {
+			output = filepath.Join(dir, output)
+		}
+		if filepath.Dir(filepath.Clean(output)) != targetDir || filepath.Base(output) == StructsFilename {
+			d := diags.Report(diag.TargetOutput, token.Position{}, "output %q is not a graph file in target package %s", output, target.PkgPath)
+			d.Details = append(d.Details, fmt.Sprintf("use a graph filename in %s, or leave Output empty", targetDir))
+			return nil, ""
+		}
+		return target, filepath.Clean(output)
+	}
 	if output == "" {
 		switch {
 		case prog.Application != nil:

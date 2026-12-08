@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
+	"slices"
 	"strings"
 
 	"github.com/dominikbraun/graph"
@@ -14,7 +15,7 @@ import (
 
 // reportMissing reports that parameter q needs a module that does not
 // exist: of type q.Need, with the identifier q.Inject.
-func (b *builder) reportMissing(q analysis.Param, consumer string) {
+func (b *builder) reportMissing(q analysis.Param, consumer string) *diag.Diagnostic {
 	t, ident := q.Need, q.Inject
 	pos := q.Pos
 	want := analysis.TypeString(t)
@@ -40,7 +41,7 @@ func (b *builder) reportMissing(q analysis.Param, consumer string) {
 			d.Details = append(d.Details, fmt.Sprintf("%s also has a default provider; remove %s from //newman:inject to use it", want, param))
 		}
 		d.Details = append(d.Details, fmt.Sprintf("declare a constructor that returns %s with //newman:named %s above it", want, ident))
-		return
+		return d
 	}
 	if len(named) > 0 {
 		d := b.diags.Report(diag.NoDefault, pos, "no default provider for %s, required by parameter %s of %s", want, name, consumer)
@@ -52,7 +53,7 @@ func (b *builder) reportMissing(q analysis.Param, consumer string) {
 		d.Details = append(d.Details,
 			fmt.Sprintf("%s has named providers %s: %s", want, strings.Join(idents, ", "), choose),
 			fmt.Sprintf("or declare a constructor that returns %s without //newman:named", want))
-		return
+		return d
 	}
 
 	d := b.diags.Report(diag.NoProvider, pos, "no provider for %s, required by parameter %s of %s", want, name, consumer)
@@ -67,6 +68,27 @@ func (b *builder) reportMissing(q analysis.Param, consumer string) {
 		}
 	}
 	d.Details = append(d.Details, fmt.Sprintf("declare a constructor New<Name>Singleton, New<Name>Factory or New<Name>Scoped that returns %s, or make it a module with a rule of newman.yaml", want))
+	return d
+}
+
+// addMissingPath shows how the missing dependency was reached in a rooted build.
+func (b *builder) addMissingPath(d *diag.Diagnostic, from int, q analysis.Param) {
+	if b.parent == nil {
+		return
+	}
+	missing := analysis.TypeString(q.Need)
+	if q.Inject != "" {
+		missing += fmt.Sprintf(" named %q", q.Inject)
+	}
+	path := []string{missing}
+	for id := from; ; id = b.parent[id] {
+		path = append(path, b.label(id))
+		if id == b.appID || b.parent[id] == id {
+			break
+		}
+	}
+	slices.Reverse(path)
+	d.Details = append(d.Details, "dependency path: "+strings.Join(path, " -> "))
 }
 
 // reportCycle is called when the edge from -> to was rejected because to

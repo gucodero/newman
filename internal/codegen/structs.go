@@ -11,7 +11,6 @@ import (
 	"golang.org/x/tools/go/packages"
 
 	"github.com/gucodero/newman/internal/analysis"
-	"github.com/gucodero/newman/internal/depgraph"
 )
 
 // StructFile is the source of analysis.StructsFilename for a package: the
@@ -21,14 +20,12 @@ type StructFile struct {
 	Source  []byte
 }
 
-// Structs renders the constructors of the struct modules of g, one file per
-// package, sorted by import path.
-func Structs(g *depgraph.Graph) ([]StructFile, error) {
+// Structs renders the given struct constructors, one file per package,
+// sorted by import path.
+func Structs(providers []*analysis.Provider) ([]StructFile, error) {
 	byPkg := make(map[*packages.Package][]*analysis.Provider)
-	for _, p := range g.Order {
-		if p.Struct != nil && p.Bound == nil {
-			byPkg[p.Package] = append(byPkg[p.Package], p)
-		}
+	for _, p := range providers {
+		byPkg[p.Package] = append(byPkg[p.Package], p)
 	}
 	var out []StructFile
 	for pkg, mods := range byPkg {

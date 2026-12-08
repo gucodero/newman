@@ -103,8 +103,8 @@ func (s directiveSet) of(obj types.Object) *funcDirectives {
 
 // collectDirectives parses the newman directives of every function in pkg. It
 // reports malformed directives and directives that are not attached to a
-// top-level function.
-func collectDirectives(pkg *packages.Package, diags *diag.List) directiveSet {
+// top-level function. The entry declarations are ignored outside the target.
+func collectDirectives(pkg *packages.Package, entry bool, diags *diag.List) directiveSet {
 	out := make(directiveSet)
 	for _, file := range pkg.Syntax {
 		attached := make(map[*ast.Comment]bool)
@@ -128,6 +128,14 @@ func collectDirectives(pkg *packages.Package, diags *diag.List) directiveSet {
 			}
 			fd, ok := decl.(*ast.FuncDecl)
 			if !ok {
+				continue
+			}
+			if !entry && fd.Recv == nil && (fd.Name.Name == ApplicationName || fd.Name.Name == ScopeName) {
+				if fd.Doc != nil {
+					for _, c := range fd.Doc.List {
+						attached[c] = true
+					}
+				}
 				continue
 			}
 			list := directivesOf(fd.Doc)
@@ -160,7 +168,7 @@ func collectDirectives(pkg *packages.Package, diags *diag.List) directiveSet {
 				switch {
 				case isDirective(c.Text) && !attached[c]:
 					diags.Report(diag.Misplaced, pos, "%s must be in the doc comment of a function or a struct type, right above it (no blank line in between)", firstField(c.Text))
-				case isSpacedDirective(c.Text):
+				case isSpacedDirective(c.Text) && !attached[c]:
 					diags.Report(diag.Malformed, pos, "%q is not a newman directive: write it with no space after //, as %s", c.Text,
 						"//"+strings.TrimLeft(strings.TrimPrefix(c.Text, "//"), " \t"))
 				}

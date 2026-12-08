@@ -19,6 +19,8 @@ const (
 	NoApplication    Code = "NM003"
 	OutputDirectory  Code = "NM004"
 	OutputPackage    Code = "NM005"
+	TargetNotScanned Code = "NM006"
+	TargetOutput     Code = "NM007"
 	BadResult        Code = "NM101"
 	ReturnsProvider  Code = "NM102"
 	ReturnsAll       Code = "NM103"
@@ -54,6 +56,8 @@ const (
 	CollectedArgs    Code = "NM406"
 	ArgsMismatch     Code = "NM407"
 	EmptyCollection  Code = "NM408"
+	RootNotFound     Code = "NM409"
+	AmbiguousRoot    Code = "NM410"
 	OutlivesScope    Code = "NM501"
 	Captive          Code = "NM502"
 	BadConfig        Code = "NM601"
@@ -168,6 +172,17 @@ quedaría fuera de su alcance y el programa no compilaría.
 
 Quita ` + "`-out`" + ` para generar junto a ` + "`NewmanApplication`" + `, o pon la ruta en el
 directorio de su paquete.`},
+
+	{TargetNotScanned, Error, "El paquete de destino no se escaneó", `
+El import path de ` + "`gen.Config.TargetPackage`" + ` tiene que corresponder a
+un paquete escaneado. Incluye el paquete en los patrones de generación y
+comprueba que sus archivos estén habilitados con los tags actuales.`},
+
+	{TargetOutput, Error, "La salida no corresponde al paquete de destino", `
+Con ` + "`TargetPackage`" + `, el archivo indicado en ` + "`Output`" + ` debe estar
+en el directorio del destino y tener un nombre distinto del archivo de
+constructores compartido. Deja ` + "`Output`" + ` vacío para usar
+` + "`newman_gen.go`" + ` en el destino.`},
 
 	{BadResult, Error, "El constructor no devuelve T ni (T, error)", `
 Un constructor (` + "`New<Name>Factory`" + `, ` + "`New<Name>Singleton`" + ` o
@@ -423,6 +438,17 @@ Ajusta el tipo del parámetro a lo que el mensaje indica.`},
 Ningún módulo provee el tipo de un ` + "`newman.All[T]`" + `, así que siempre llegará
 vacío. Suele ser un tipo equivocado (con o sin puntero) o un constructor que
 falta.`},
+
+	{RootNotFound, Error, "La raíz no corresponde a un módulo del destino", `
+Una clave de ` + "`gen.Config.Roots`" + ` debe identificar un módulo candidato
+por su tipo con import paths completos y su identificador Newman (vacío para
+el módulo por defecto). Corrige la clave o incorpora al destino el
+constructor que provee el módulo.`},
+
+	{AmbiguousRoot, Error, "La clave de raíz coincide con varios tipos distintos", `
+Tipos distintos pueden tener la misma representación textual, por ejemplo
+structs sin nombre con campos no exportados de paquetes distintos. Usa un
+tipo nombrado distinto o un identificador Newman para elegir el módulo.`},
 
 	{OutlivesScope, Error, "Un módulo dura más que el scope del que depende", `
 Un singleton o ` + "`NewmanApplication`" + ` vive todo el proceso, y un valor scoped
