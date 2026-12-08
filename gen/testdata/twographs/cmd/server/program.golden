@@ -1,0 +1,79 @@
+{
+  "package": "example.com/twographs/cmd/server",
+  "application": {
+    "func": "example.com/twographs/cmd/server.NewmanApplication",
+    "file": "cmd/server/main.go",
+    "line": 9,
+    "column": 6,
+    "params": [
+      {
+        "param": "hook",
+        "module": 1,
+        "via": "value"
+      }
+    ]
+  },
+  "scope": {
+    "func": "example.com/twographs/cmd/server.NewmanScope",
+    "file": "cmd/server/main.go",
+    "line": 10,
+    "column": 6,
+    "params": [
+      {
+        "param": "request",
+        "module": 0,
+        "via": "value"
+      }
+    ]
+  },
+  "modules": [
+    {
+      "id": 0,
+      "type": "*net/http.Request",
+      "kind": "input",
+      "lifetime": "scoped",
+      "inScope": true,
+      "func": "example.com/twographs/cmd/server.NewmanScope",
+      "file": "cmd/server/main.go",
+      "line": 10,
+      "column": 18,
+      "dependencies": [],
+      "field": "request"
+    },
+    {
+      "id": 1,
+      "type": "*example.com/twographs/api.Hook",
+      "kind": "constructor",
+      "lifetime": "singleton",
+      "inScope": false,
+      "func": "example.com/twographs/api.NewHookSingleton",
+      "file": "api/api.go",
+      "line": 27,
+      "column": 6,
+      "dependencies": [],
+      "method": "hookSingleton",
+      "replacer": "HookSingleton"
+    },
+    {
+      "id": 2,
+      "type": "*example.com/twographs/api.Controller",
+      "kind": "constructor",
+      "lifetime": "scoped",
+      "inScope": true,
+      "func": "example.com/twographs/api.NewController",
+      "struct": "example.com/twographs/api.Controller",
+      "file": "api/api.go",
+      "line": 10,
+      "column": 6,
+      "dependencies": [
+        {
+          "param": "Request",
+          "module": 0,
+          "via": "value"
+        }
+      ],
+      "method": "controller",
+      "replacer": "Controller"
+    }
+  ]
+}

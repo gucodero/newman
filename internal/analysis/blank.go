@@ -15,8 +15,8 @@ import (
 // generated in the packages of the patterns, and in the packages of their
 // main module that they import, replaced by their package clause: newman
 // regenerates them, so a stale one must not take part. Generated files of
-// other modules stay. It lists the packages with the go command, without
-// type-checking them.
+// other modules stay. With a target, only the target graph and scanned
+// constructor files are blanked. This lists packages without type-checking.
 func blankGenerated(cfg Config, tags string, patterns []string) (map[string][]byte, error) {
 	overlay := maps.Clone(cfg.Overlay)
 	if overlay == nil {
@@ -45,7 +45,14 @@ func blankGenerated(cfg Config, tags string, patterns []string) (map[string][]by
 			return
 		}
 		for _, f := range slices.Concat(p.GoFiles, p.IgnoredFiles) {
-			if !names[filepath.Base(f)] {
+			name := filepath.Base(f)
+			if !names[name] {
+				continue
+			}
+			// With a target, preserve other graphs and constructors that
+			// this run will not regenerate.
+			if cfg.TargetPackage != "" && p.PkgPath != cfg.TargetPackage &&
+				(name != StructsFilename || !roots[p]) {
 				continue
 			}
 			src, ok := cfg.Overlay[f]

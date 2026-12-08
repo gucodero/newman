@@ -34,18 +34,26 @@ func (b *builder) dedupe() {
 				reported[j] = true
 			}
 		}
-		b.add(p)
+		id := b.add(p)
 		if len(dups) == 0 {
 			continue
 		}
-		msg := "multiple providers for %s; a type must have at most one default constructor; give the others an identifier with //newman:named <name>"
-		if p.Named != "" {
-			msg = "multiple providers for %s; each identifier must be used by one constructor of the type"
+		if b.parent != nil {
+			b.duplicates[id] = dups
+		} else {
+			b.reportDuplicate(p, dups)
 		}
-		d := b.diags.Report(diag.Duplicate, p.Pos, msg, p.KeyString())
-		for _, q := range append([]*analysis.Provider{p}, dups...) {
-			d.Details = append(d.Details, fmt.Sprintf("%s at %s", q.Name(), q.Pos))
-		}
+	}
+}
+
+func (b *builder) reportDuplicate(p *analysis.Provider, dups []*analysis.Provider) {
+	msg := "multiple providers for %s; a type must have at most one default constructor; give the others an identifier with //newman:named <name>"
+	if p.Named != "" {
+		msg = "multiple providers for %s; each identifier must be used by one constructor of the type"
+	}
+	d := b.diags.Report(diag.Duplicate, p.Pos, msg, p.KeyString())
+	for _, q := range append([]*analysis.Provider{p}, dups...) {
+		d.Details = append(d.Details, fmt.Sprintf("%s at %s", q.Name(), q.Pos))
 	}
 }
 
@@ -86,12 +94,14 @@ func (b *builder) link(from int, consumer string, params []analysis.Param) []*an
 		}
 		to := b.lookup(q.Need, q.Inject)
 		if elem, isAll := analysis.CollectedType(q.Need); isAll && to < 0 {
-			to = b.collection(q.Need, elem, q.Pos)
+			to = b.collection(from, q.Need, elem, q.Pos)
 		}
 		if to < 0 {
-			b.reportMissing(q, consumer)
+			d := b.reportMissing(q, consumer)
+			b.addMissingPath(d, from, q)
 			continue
 		}
+		b.reach(from, to)
 		deps[i] = b.providers[to]
 		b.checkArgs(q, deps[i], consumer)
 		if q.Deferred {
@@ -122,7 +132,7 @@ func (b *builder) addEdge(from, to int, attrs ...func(*graph.EdgeProperties)) {
 // every module of elem, and returns its vertex. pos is that of the first
 // parameter that needs it: an empty collection is reported there, as a
 // warning.
-func (b *builder) collection(all, elem types.Type, pos token.Position) int {
+func (b *builder) collection(from int, all, elem types.Type, pos token.Position) int {
 	var elems []*analysis.Provider
 	for _, q := range b.providers {
 		if q.Kind() != analysis.KindCollection && types.Identical(q.Type, elem) {
@@ -139,6 +149,7 @@ func (b *builder) collection(all, elem types.Type, pos token.Position) int {
 	p := analysis.NewCollection(all, elem, elems, pos)
 	id := b.add(p)
 	b.deps[p] = elems
+	b.reach(from, id)
 	if len(elems) == 0 {
 		d := b.diags.Report(diag.EmptyCollection, p.Pos, "%s is empty: no module provides %s", p.TypeString(), analysis.TypeString(elem))
 		for _, q := range b.providers {
@@ -153,7 +164,9 @@ func (b *builder) collection(all, elem types.Type, pos token.Position) int {
 			d.Details = append(d.Details, "remove //newman:arg, or give the module another type")
 			continue
 		}
-		b.addEdge(id, slices.Index(b.providers, q))
+		to := slices.Index(b.providers, q)
+		b.reach(id, to)
+		b.addEdge(id, to)
 	}
 	return id
 }
@@ -202,8 +215,12 @@ func sameTypes(a, b []types.Type) bool {
 func (b *builder) linkBound(from int, p *analysis.Provider) []*analysis.Provider {
 	to := slices.Index(b.providers, p.Bound)
 	if to < 0 {
-		return []*analysis.Provider{nil} // the constructor is a reported duplicate
+		// The binding points to a duplicate constructor. Report the
+		// ambiguity if this is the first path to its module.
+		b.reach(from, b.lookup(p.Bound.Type, p.Bound.Named))
+		return []*analysis.Provider{nil}
 	}
+	b.reach(from, to)
 	b.addEdge(from, to, graph.EdgeAttribute("style", "dotted"), graph.EdgeAttribute("label", "bind"))
 	return []*analysis.Provider{p.Bound}
 }

@@ -1,0 +1,4 @@
+unused/newman_structs_gen.go:7:6: newman: the generated code does not compile: 	other declaration of newΣController (NM901)
+	this is a bug in newman; please report it with the code that produces it
+unused/newman_structs_gen.go:13:6: newman: the generated code does not compile: newΣController redeclared in this block (NM901)
+	this is a bug in newman; please report it with the code that produces it

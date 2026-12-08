@@ -1398,17 +1398,63 @@ orquesta, y `res.Program` es lo mismo que imprime `-inspect`: con él, otro
 generador sabe cómo llamar a cada módulo desde el paquete de salida. Los
 `Diagnostic` tienen la misma forma JSON que los de tagman.
 
+### Varios grafos en un módulo
+
+Selecciona el paquete que recibe el grafo con `TargetPackage` y los módulos
+que necesita el binario con `Roots`:
+
+```go
+res, err := gen.Run(ctx, gen.Config{
+	Dir: dir,
+	Patterns: []string{"./..."},
+	TargetPackage: "example.com/app/cmd/mcp",
+	Roots: []gen.ModuleKey{
+		gen.NamedTypeKey("example.com/app/internal/orders/api", "*OrdersMCP", ""),
+		gen.NamedTypeKey("example.com/app/internal/settings", "*Settings", ""),
+	},
+})
+```
+
+El destino debe estar entre los paquetes escaneados. Solo se buscan
+`NewmanApplication` y `NewmanScope` allí. Con `Output` vacío, el grafo se
+genera en `newman_gen.go` dentro del destino, aunque este no declare
+ninguna de las dos funciones. Si se indica `Output`, debe estar en ese
+directorio. Se conservan los grafos de los otros paquetes en disco y
+durante la verificación. Los constructores de otros paquetes `main` quedan
+fuera de los candidatos del grafo.
+
+Cada clave combina el tipo de Go cualificado con su import path (como se
+muestra en `Program.Modules`) y el identificador de `//newman:named`, vacío
+para el módulo por defecto. Con `Roots: nil` entran todos los candidatos.
+Una lista no nula selecciona el cierre transitivo de sus módulos, las
+dependencias de `NewmanApplication` y los valores de `NewmanScope`. Con una
+lista vacía solo se conservan los módulos de la entrada. El cierre incluye
+bindings, providers y colecciones. Las comprobaciones del grafo se aplican
+al cierre, que también es lo que describe `Result.Program`. Un módulo
+faltante en el cierre se reporta con la cadena de dependencias.
+
+Los archivos `newman_structs_gen.go` se emiten con todos los structs
+seleccionados por las reglas de cada paquete escaneado, incluidos los que
+quedaron fuera del grafo. Dos corridas con las mismas fuentes, tags y reglas
+efectivas comparten los mismos archivos de constructores. La verificación
+carga el destino y cada paquete donde se escribe o se retira un archivo de
+constructores. Si un `main` hermano aún espera su grafo, se toleran sus
+referencias pendientes a identificadores del grafo y se reportan los
+errores de sus constructores.
+
 Para el generador que corre **antes** que newman, sin sus archivos:
 
 - `gen.DefaultFilename` (`newman_gen.go`), `gen.StructsFilename`
   (`newman_structs_gen.go`) y `gen.Header` (la primera línea de todo archivo
   generado) dicen qué archivos son de newman, y `gen.IsGenerated(src)`, si un
   archivo con uno de esos nombres lo generó newman: empieza con esa línea.
-  Con ellos se dejan fuera los que están en disco, que pueden estar
-  desactualizados: newman lo hace en los paquetes de los patrones y en los del
-  módulo principal que esos importan, no en los de otros módulos. Con `Output`
-  (`-out`), el archivo principal se llama como diga `Output`, y también se deja
-  fuera.
+  Durante el análisis, newman vacía esos archivos en el overlay para
+  excluir declaraciones desactualizadas. Sin `TargetPackage`, lo hace en
+  los paquetes escaneados y en los que estos importan dentro del módulo
+  principal, incluyendo los archivos con el nombre indicado en `Output`
+  (`-out`). Con `TargetPackage`, vacía los archivos de grafo solo en el
+  destino (`newman_gen.go` y el nombre de `Output` si se indicó), y los
+  archivos de constructores solo en los paquetes escaneados.
 - `gen.Declares(cfg)` devuelve una función que dice si un identificador lo
   declaran los archivos que newman genera para `cfg`: los de `newman_gen.go`
   (`runApp`, `newmanContainer`, `newmanBeginScope`...) y los constructores
@@ -1442,6 +1488,9 @@ del módulo (el primer directorio con `go.mod`; sin ninguno, hasta la raíz del
 sistema de archivos).
 
 ## Cambios incompatibles
+
+- **v0.10.0:** `gen.Config` incorpora `TargetPackage` y `Roots`. Los
+  literales de Go sin nombres de campo deben migrar a literales con nombres.
 
 - **v0.8.0:** Las apps con colisiones de nombres base en capas de
   `internal/<feature>/` deben regenerar y actualizar sus llamadas a

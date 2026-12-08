@@ -63,6 +63,12 @@ type builder struct {
 	dag    graph.Graph[int, int]
 	diags  diag.List
 	cycles map[string]bool // cycles already reported, by canonicalCycle
+
+	// In a rooted build, parent records the path by which a vertex was
+	// reached, and pending holds the vertices to link.
+	parent     map[int]int
+	pending    []int
+	duplicates map[int][]*analysis.Provider
 }
 
 // Build links the providers and the application of prog into a DAG. It
@@ -70,12 +76,21 @@ type builder struct {
 // hints) and circular dependencies. A nil Graph is returned when any error
 // diagnostic was produced.
 func Build(prog *analysis.Program) (*Graph, diag.List) {
+	return BuildRoots(prog, nil)
+}
+
+// BuildRoots builds the closure of roots and the entry. Nil roots link every candidate.
+func BuildRoots(prog *analysis.Program, roots []ModuleKey) (*Graph, diag.List) {
 	b := &builder{
 		prog:   prog,
 		appID:  -1,
 		dag:    graph.New(graph.IntHash, graph.Directed(), graph.PreventCycles()),
 		cycles: make(map[string]bool),
 		deps:   make(map[*analysis.Provider][]*analysis.Provider),
+	}
+	if roots != nil {
+		b.parent = make(map[int]int)
+		b.duplicates = make(map[int][]*analysis.Provider)
 	}
 	b.dedupe()
 	if prog.Application != nil {
@@ -84,17 +99,16 @@ func Build(prog *analysis.Program) (*Graph, diag.List) {
 			graph.VertexAttribute("shape", "doubleoctagon"))
 	}
 
-	// The newman.All modules that linking adds are linked as they are added.
-	for i, p := range b.providers {
-		if p.Kind() == analysis.KindBound {
-			b.deps[p] = b.linkBound(i, p)
-			continue
-		}
-		b.deps[p] = b.link(i, p.Name(), p.Params)
-	}
 	var appDeps []*analysis.Provider
-	if app := prog.Application; app != nil {
-		appDeps = b.link(b.appID, analysis.ApplicationName, app.Params)
+	if roots == nil {
+		for i := range b.providers {
+			b.linkProvider(i)
+		}
+		if app := prog.Application; app != nil {
+			appDeps = b.link(b.appID, analysis.ApplicationName, app.Params)
+		}
+	} else {
+		appDeps = b.linkRoots(roots)
 	}
 	if b.diags.HasErrors() {
 		return nil, b.diags
@@ -147,4 +161,15 @@ func (b *builder) add(p *analysis.Provider) int {
 	b.providers = append(b.providers, p)
 	_ = b.dag.AddVertex(id, vertexAttrs(p)...)
 	return id
+}
+
+// linkProvider links an ordinary provider or a binding. Collections are
+// linked when created.
+func (b *builder) linkProvider(id int) {
+	p := b.providers[id]
+	if p.Kind() == analysis.KindBound {
+		b.deps[p] = b.linkBound(id, p)
+	} else if p.Kind() != analysis.KindCollection {
+		b.deps[p] = b.link(id, p.Name(), p.Params)
+	}
 }

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
+	"slices"
 	"sort"
 	"strings"
 
@@ -59,9 +60,13 @@ var GeneratedIdents = []string{"runApp", "newmanStart", "newmanContainer", "newm
 type Program struct {
 	// Packages are the root packages matched by the patterns.
 	Packages []*packages.Package
-	// Providers are sorted by package path and constructor name, which makes
-	// every later stage deterministic.
+	// Target is the explicitly selected output package, if any.
+	Target *packages.Package
+	// Providers are sorted by package path and constructor name.
 	Providers []*Provider
+	// StructProviders includes every scanned struct constructor, even if
+	// it belongs to another main package.
+	StructProviders []*Provider
 	// Application is nil when no NewmanApplication was found.
 	Application *Application
 	// Scope is nil when no NewmanScope was found.
@@ -91,6 +96,8 @@ type Config struct {
 	// Output is the path of the generated file when it is not the default
 	// newman_gen.go, so that a stale one is left out too.
 	Output string
+	// TargetPackage limits entry discovery to this import path.
+	TargetPackage string
 	// Rules are those of newman.yaml: other functions that are
 	// constructors.
 	Rules []*config.Rule
@@ -106,7 +113,7 @@ func Load(cfg Config) (*Program, diag.List, error) {
 	}
 	found := declarations{rules: cfg.Rules, used: make(map[*config.Rule]bool)}
 	for _, pkg := range pkgs {
-		found.scan(pkg, &diags)
+		found.scan(pkg, cfg.TargetPackage == "" || pkg.PkgPath == cfg.TargetPackage, &diags)
 	}
 	for _, r := range cfg.Rules {
 		if !found.used[r] {
@@ -118,7 +125,21 @@ func Load(cfg Config) (*Program, diag.List, error) {
 		}
 	}
 
-	prog := &Program{Packages: pkgs, Providers: found.providers, Overlay: overlay, Tags: tags}
+	prog := &Program{Packages: pkgs, Overlay: overlay, Tags: tags}
+	for _, pkg := range pkgs {
+		if cfg.TargetPackage != "" && pkg.PkgPath == cfg.TargetPackage {
+			prog.Target = pkg
+			break
+		}
+	}
+	for _, p := range found.providers {
+		if p.Struct != nil && p.Bound == nil {
+			prog.StructProviders = append(prog.StructProviders, p)
+		}
+		if prog.Target == nil || p.Package.Name != "main" || p.Package == prog.Target {
+			prog.Providers = append(prog.Providers, p)
+		}
+	}
 	prog.Scope = single(found.scopes, ScopeName, "at most one is allowed", &diags)
 	if prog.Scope != nil {
 		prog.Providers = append(prog.Providers, prog.Scope.Inputs...)
@@ -166,6 +187,13 @@ func loadPackages(cfg Config) ([]*packages.Package, map[string][]byte, string, d
 		return nil, nil, "", nil, fmt.Errorf("newman: loading packages: %w", err)
 	}
 	var diags diag.List
+	if cfg.TargetPackage != "" && !slices.ContainsFunc(pkgs, func(pkg *packages.Package) bool {
+		return pkg.PkgPath == cfg.TargetPackage && len(pkg.GoFiles) != 0
+	}) {
+		d := diags.Report(diag.TargetNotScanned, token.Position{}, "target package %q was not scanned", cfg.TargetPackage)
+		d.Details = append(d.Details, "set TargetPackage to the import path of a package matched by Patterns")
+		return nil, nil, "", diags, nil
+	}
 	if len(pkgs) == 0 {
 		diags.Report(diag.NoPackages, token.Position{}, "no packages matched %s", strings.Join(patterns, " "))
 		return nil, nil, "", diags, nil
@@ -191,8 +219,8 @@ type declarations struct {
 // scan adds the declarations of pkg: each package-level function is the
 // entry point, the scope declaration, a constructor or none of them, in
 // which case it cannot have directives.
-func (d *declarations) scan(pkg *packages.Package, diags *diag.List) {
-	directives := collectDirectives(pkg, diags)
+func (d *declarations) scan(pkg *packages.Package, entry bool, diags *diag.List) {
+	directives := collectDirectives(pkg, entry, diags)
 	scope := pkg.Types.Scope()
 	for _, name := range scope.Names() {
 		if tn, ok := scope.Lookup(name).(*types.TypeName); ok {
@@ -206,6 +234,9 @@ func (d *declarations) scan(pkg *packages.Package, diags *diag.List) {
 		}
 		fn, ok := scope.Lookup(name).(*types.Func)
 		if !ok {
+			continue
+		}
+		if !entry && (name == ApplicationName || name == ScopeName) {
 			continue
 		}
 		ds := directives.of(fn)
