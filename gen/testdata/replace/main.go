@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/gucodero/newman"
+	"github.com/keltam-labs/newman"
 )
 
 // log records constructor calls and Close calls.

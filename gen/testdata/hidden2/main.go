@@ -2,7 +2,7 @@
 // one for each variable that the fixture hidden does not cover.
 package main
 
-import "github.com/gucodero/newman"
+import "github.com/keltam-labs/newman"
 
 // Collected in a method whose results are out and err.
 type err interface{ E() }

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"sync/atomic"
 
-	"github.com/gucodero/newman/examples/multipkg/config"
+	"github.com/keltam-labs/newman/examples/multipkg/config"
 )
 
 // DB is the storage abstraction consumed by repositories.

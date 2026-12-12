@@ -2,7 +2,7 @@
 // factories that need a scope inlined into each other.
 package main
 
-import "github.com/gucodero/newman"
+import "github.com/keltam-labs/newman"
 
 type Token string
 type Mode int

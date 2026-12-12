@@ -3,7 +3,7 @@ package app
 import (
 	"testing"
 
-	"github.com/gucodero/newman"
+	"github.com/keltam-labs/newman"
 )
 
 var benchSink any

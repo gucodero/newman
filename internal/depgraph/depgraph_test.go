@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gucodero/newman/internal/analysis"
-	"github.com/gucodero/newman/internal/config"
-	"github.com/gucodero/newman/internal/diag"
+	"github.com/keltam-labs/newman/internal/analysis"
+	"github.com/keltam-labs/newman/internal/config"
+	"github.com/keltam-labs/newman/internal/diag"
 )
 
 func load(t *testing.T, name string) *analysis.Program {

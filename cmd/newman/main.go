@@ -15,7 +15,7 @@
 //
 // The usual way to run it is a go:generate directive in the main package:
 //
-//	//go:generate go run github.com/gucodero/newman/cmd/newman ./...
+//	//go:generate go run github.com/keltam-labs/newman/cmd/newman ./...
 //
 // Flags:
 //
@@ -48,8 +48,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/gucodero/newman/gen"
-	"github.com/gucodero/newman/internal/diag"
+	"github.com/keltam-labs/newman/gen"
+	"github.com/keltam-labs/newman/internal/diag"
 )
 
 func main() {

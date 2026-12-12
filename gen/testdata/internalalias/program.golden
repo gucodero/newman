@@ -1,7 +1,7 @@
 {
-  "package": "github.com/gucodero/newman/gen/testdata/internalalias",
+  "package": "github.com/keltam-labs/newman/gen/testdata/internalalias",
   "application": {
-    "func": "github.com/gucodero/newman/gen/testdata/internalalias.NewmanApplication",
+    "func": "github.com/keltam-labs/newman/gen/testdata/internalalias.NewmanApplication",
     "file": "main.go",
     "line": 7,
     "column": 6,
@@ -21,11 +21,11 @@
   "modules": [
     {
       "id": 0,
-      "type": "*github.com/gucodero/newman/gen/testdata/internalalias/store.Pool",
+      "type": "*github.com/keltam-labs/newman/gen/testdata/internalalias/store.Pool",
       "kind": "constructor",
       "lifetime": "singleton",
       "inScope": false,
-      "func": "github.com/gucodero/newman/gen/testdata/internalalias/store.NewPoolSingleton",
+      "func": "github.com/keltam-labs/newman/gen/testdata/internalalias/store.NewPoolSingleton",
       "file": "store/store.go",
       "line": 14,
       "column": 6,
@@ -35,7 +35,7 @@
     },
     {
       "id": 1,
-      "type": "github.com/gucodero/newman/gen/testdata/internalalias/store.Pools",
+      "type": "github.com/keltam-labs/newman/gen/testdata/internalalias/store.Pools",
       "kind": "collection",
       "lifetime": "factory",
       "inScope": false,
@@ -52,11 +52,11 @@
     },
     {
       "id": 2,
-      "type": "*github.com/gucodero/newman/gen/testdata/internalalias/store.Store",
+      "type": "*github.com/keltam-labs/newman/gen/testdata/internalalias/store.Store",
       "kind": "constructor",
       "lifetime": "singleton",
       "inScope": false,
-      "func": "github.com/gucodero/newman/gen/testdata/internalalias/store.NewStoreSingleton",
+      "func": "github.com/keltam-labs/newman/gen/testdata/internalalias/store.NewStoreSingleton",
       "file": "store/store.go",
       "line": 25,
       "column": 6,
@@ -72,11 +72,11 @@
     },
     {
       "id": 3,
-      "type": "*github.com/gucodero/newman/gen/testdata/internalalias/store.Stats",
+      "type": "*github.com/keltam-labs/newman/gen/testdata/internalalias/store.Stats",
       "kind": "constructor",
       "lifetime": "singleton",
       "inScope": false,
-      "func": "github.com/gucodero/newman/gen/testdata/internalalias/store.NewStatsSingleton",
+      "func": "github.com/keltam-labs/newman/gen/testdata/internalalias/store.NewStatsSingleton",
       "file": "store/store.go",
       "line": 20,
       "column": 6,

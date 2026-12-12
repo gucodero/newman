@@ -1,6 +1,6 @@
 package b
 
-import "github.com/gucodero/newman/gen/testdata/cycle/c"
+import "github.com/keltam-labs/newman/gen/testdata/cycle/c"
 
 type B struct{}
 

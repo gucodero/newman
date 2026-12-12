@@ -5,7 +5,7 @@ package main
 import (
 	"context"
 
-	"github.com/gucodero/newman/gen/testdata/structs/users"
+	"github.com/keltam-labs/newman/gen/testdata/structs/users"
 )
 
 type healthController struct {

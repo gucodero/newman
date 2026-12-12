@@ -7,7 +7,7 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/gucodero/newman"
+	"github.com/keltam-labs/newman"
 )
 
 // NewController returns a new Controller with its fields set. newman generates it

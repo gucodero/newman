@@ -2,8 +2,8 @@
 package store
 
 import (
-	"github.com/gucodero/newman"
-	"github.com/gucodero/newman/gen/testdata/internalalias/store/internal/pg"
+	"github.com/keltam-labs/newman"
+	"github.com/keltam-labs/newman/gen/testdata/internalalias/store/internal/pg"
 )
 
 type Pool = pg.Pool

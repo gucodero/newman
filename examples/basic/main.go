@@ -6,12 +6,12 @@
 //	go generate ./examples/basic
 package main
 
-//go:generate go run github.com/gucodero/newman/cmd/newman
+//go:generate go run github.com/keltam-labs/newman/cmd/newman
 
 import (
 	"log"
 
-	"github.com/gucodero/newman"
+	"github.com/keltam-labs/newman"
 )
 
 // NewmanApplication is the entry point. Its parameters are resolved by the

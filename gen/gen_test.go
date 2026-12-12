@@ -22,8 +22,8 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
-	"github.com/gucodero/newman/internal/analysis"
-	"github.com/gucodero/newman/internal/diag"
+	"github.com/keltam-labs/newman/internal/analysis"
+	"github.com/keltam-labs/newman/internal/diag"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files of the fixtures and the generated files of the examples")
@@ -125,8 +125,8 @@ func TestGenerateCompiles(t *testing.T) {
 		}},
 		{"aliases", "", []string{
 			`sync2 "sync"`,
-			`newman2 "github.com/gucodero/newman/gen/testdata/aliases/newman"`,
-			`p0pkg "github.com/gucodero/newman/gen/testdata/aliases/p0"`,
+			`newman2 "github.com/keltam-labs/newman/gen/testdata/aliases/newman"`,
+			`p0pkg "github.com/keltam-labs/newman/gen/testdata/aliases/p0"`,
 			"func runApp(app func(*sync.Group, *newman2.Engine, p0pkg.Value, *sync2.Mutex)) error {",
 		}},
 		{"stale", "", []string{"func runApp(app func(*Config)) error {"}},
@@ -478,8 +478,8 @@ func TestGenerateErrors(t *testing.T) {
 		{"internalpkg", []string{
 			// The golden file shows that cfg.NewConfigSingleton, internal
 			// to the output package, is fine.
-			"store/internal/pg/pg.go:8:6: newman: constructor pg.NewConnSingleton is declared in internal package github.com/gucodero/newman/gen/testdata/internalpkg/store/internal/pg, which package github.com/gucodero/newman/gen/testdata/internalpkg cannot import",
-			"store/store.go:8:6: newman: constructor store.NewPoolSingleton returns *pg.Pool, which uses pg.Pool, of internal package github.com/gucodero/newman/gen/testdata/internalpkg/store/internal/pg, which package github.com/gucodero/newman/gen/testdata/internalpkg cannot import",
+			"store/internal/pg/pg.go:8:6: newman: constructor pg.NewConnSingleton is declared in internal package github.com/keltam-labs/newman/gen/testdata/internalpkg/store/internal/pg, which package github.com/keltam-labs/newman/gen/testdata/internalpkg cannot import",
+			"store/store.go:8:6: newman: constructor store.NewPoolSingleton returns *pg.Pool, which uses pg.Pool, of internal package github.com/keltam-labs/newman/gen/testdata/internalpkg/store/internal/pg, which package github.com/keltam-labs/newman/gen/testdata/internalpkg cannot import",
 		}},
 		{"unnamed", []string{
 			"main.go:13:37: newman: parameters #0 and #1 of NewmanScope have the same type context.Context",
@@ -573,7 +573,7 @@ func TestGenerateErrors(t *testing.T) {
 			"main.go:14:40: newman: parameter p of NewmanScope must not be newman.Provider[*main.T]",
 		}},
 		{"scopeother", []string{
-			"other/other.go:5:6: newman: NewmanScope must be declared in package github.com/gucodero/newman/gen/testdata/scopeother, which receives the generated file",
+			"other/other.go:5:6: newman: NewmanScope must be declared in package github.com/keltam-labs/newman/gen/testdata/scopeother, which receives the generated file",
 		}},
 		{"extrasig", []string{
 			"main.go:13:1: newman: //newman:eager is only allowed on singletons; main.NewAFactory is a factory",
@@ -875,7 +875,7 @@ func src(res *Result, header string) string {
 func TestOutputOtherPackage(t *testing.T) {
 	_, err := generate(Config{Dir: fixture("structs"), Patterns: []string{"./..."}, Output: filepath.Join("users", "app_gen.go")})
 	diags, ok := asDiags(err)
-	if !ok || diags[0].Code != string(diag.OutputPackage) || !strings.Contains(diags.Format(""), "runApp must be generated in package github.com/gucodero/newman/gen/testdata/structs") {
+	if !ok || diags[0].Code != string(diag.OutputPackage) || !strings.Contains(diags.Format(""), "runApp must be generated in package github.com/keltam-labs/newman/gen/testdata/structs") {
 		t.Fatalf("err = %v", err)
 	}
 }

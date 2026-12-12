@@ -6,7 +6,7 @@ package newman_test
 import (
 	"testing"
 
-	"github.com/gucodero/newman"
+	"github.com/keltam-labs/newman"
 )
 
 type benchDB struct{ dsn string }

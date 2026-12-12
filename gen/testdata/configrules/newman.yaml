@@ -4,7 +4,7 @@ rules:
   - funcs: "New*Client"
     lifetime: singleton
   - funcs: "New*Handler"
-    packages: "github.com/gucodero/newman/gen/testdata/configrules"
+    packages: "github.com/keltam-labs/newman/gen/testdata/configrules"
     lifetime: factory
   # Matches nothing: only packages below other.
   - funcs: "New*Handler"

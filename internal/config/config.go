@@ -29,8 +29,8 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/gucodero/newman"
-	"github.com/gucodero/newman/internal/diag"
+	"github.com/keltam-labs/newman"
+	"github.com/keltam-labs/newman/internal/diag"
 )
 
 // FileName is the name of the configuration file.

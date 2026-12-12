@@ -5,7 +5,7 @@ import (
 	"go/types"
 	"slices"
 
-	"github.com/gucodero/newman/internal/analysis"
+	"github.com/keltam-labs/newman/internal/analysis"
 )
 
 // closeSet returns the singletons that newmanClose empties: those with a

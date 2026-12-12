@@ -5,9 +5,9 @@ package main
 import (
 	"sync"
 
-	"github.com/gucodero/newman"
-	route2 "github.com/gucodero/newman/gen/testdata/names/a/route"
-	"github.com/gucodero/newman/gen/testdata/names/b/route"
+	"github.com/keltam-labs/newman"
+	route2 "github.com/keltam-labs/newman/gen/testdata/names/a/route"
+	"github.com/keltam-labs/newman/gen/testdata/names/b/route"
 )
 
 // newmanModules holds every module of the dependency graph. Singleton

@@ -3,7 +3,7 @@ package gen
 import (
 	"strings"
 
-	"github.com/gucodero/newman/internal/depgraph"
+	"github.com/keltam-labs/newman/internal/depgraph"
 )
 
 // ModuleKey identifies a module by its fully qualified Go type and Newman identifier.

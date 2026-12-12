@@ -7,7 +7,7 @@ package compare
 
 import (
 	"github.com/google/wire"
-	"github.com/gucodero/newman/bench/app"
+	"github.com/keltam-labs/newman/bench/app"
 )
 
 var wireSingletonSet = wire.NewSet(

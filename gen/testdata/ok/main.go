@@ -1,6 +1,6 @@
 package main
 
-import "github.com/gucodero/newman/gen/testdata/ok/store"
+import "github.com/keltam-labs/newman/gen/testdata/ok/store"
 
 type Clock struct{ Now string }
 

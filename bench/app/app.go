@@ -8,13 +8,13 @@
 //	go generate ./bench/app
 package app
 
-//go:generate go run github.com/gucodero/newman/cmd/newman
+//go:generate go run github.com/keltam-labs/newman/cmd/newman
 
 import (
 	"errors"
 	"sync/atomic"
 
-	"github.com/gucodero/newman"
+	"github.com/keltam-labs/newman"
 )
 
 // Config is the application configuration.

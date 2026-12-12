@@ -10,8 +10,8 @@ import (
 
 	"github.com/dominikbraun/graph"
 
-	"github.com/gucodero/newman"
-	"github.com/gucodero/newman/internal/analysis"
+	"github.com/keltam-labs/newman"
+	"github.com/keltam-labs/newman/internal/analysis"
 )
 
 // dotEscape escapes text for a quoted string of DOT. Types need it: the tag

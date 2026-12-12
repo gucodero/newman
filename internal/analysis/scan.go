@@ -12,8 +12,8 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
-	"github.com/gucodero/newman"
-	"github.com/gucodero/newman/internal/diag"
+	"github.com/keltam-labs/newman"
+	"github.com/keltam-labs/newman/internal/diag"
 )
 
 // classifyName reports whether name follows the constructor naming convention

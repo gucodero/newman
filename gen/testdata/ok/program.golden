@@ -1,7 +1,7 @@
 {
-  "package": "github.com/gucodero/newman/gen/testdata/ok",
+  "package": "github.com/keltam-labs/newman/gen/testdata/ok",
   "application": {
-    "func": "github.com/gucodero/newman/gen/testdata/ok.NewmanApplication",
+    "func": "github.com/keltam-labs/newman/gen/testdata/ok.NewmanApplication",
     "file": "main.go",
     "line": 16,
     "column": 6,
@@ -16,11 +16,11 @@
   "modules": [
     {
       "id": 0,
-      "type": "github.com/gucodero/newman/gen/testdata/ok/store.Store",
+      "type": "github.com/keltam-labs/newman/gen/testdata/ok/store.Store",
       "kind": "constructor",
       "lifetime": "singleton",
       "inScope": false,
-      "func": "github.com/gucodero/newman/gen/testdata/ok/store.NewStoreSingleton",
+      "func": "github.com/keltam-labs/newman/gen/testdata/ok/store.NewStoreSingleton",
       "file": "store/store.go",
       "line": 13,
       "column": 6,
@@ -30,11 +30,11 @@
     },
     {
       "id": 1,
-      "type": "*github.com/gucodero/newman/gen/testdata/ok.Clock",
+      "type": "*github.com/keltam-labs/newman/gen/testdata/ok.Clock",
       "kind": "constructor",
       "lifetime": "singleton",
       "inScope": false,
-      "func": "github.com/gucodero/newman/gen/testdata/ok.newClockSingleton",
+      "func": "github.com/keltam-labs/newman/gen/testdata/ok.newClockSingleton",
       "file": "main.go",
       "line": 7,
       "column": 6,
@@ -44,11 +44,11 @@
     },
     {
       "id": 2,
-      "type": "*github.com/gucodero/newman/gen/testdata/ok.Greeter",
+      "type": "*github.com/keltam-labs/newman/gen/testdata/ok.Greeter",
       "kind": "constructor",
       "lifetime": "factory",
       "inScope": false,
-      "func": "github.com/gucodero/newman/gen/testdata/ok.NewGreeterFactory",
+      "func": "github.com/keltam-labs/newman/gen/testdata/ok.NewGreeterFactory",
       "file": "main.go",
       "line": 14,
       "column": 6,

@@ -19,7 +19,7 @@
 package compare
 
 import (
-	"github.com/gucodero/newman/bench/app"
+	"github.com/keltam-labs/newman/bench/app"
 	"github.com/samber/do/v2"
 	"go.uber.org/dig"
 	"go.uber.org/fx"

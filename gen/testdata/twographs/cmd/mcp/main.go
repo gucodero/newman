@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"example.com/twographs/api"
-	"github.com/gucodero/newman"
+	"github.com/keltam-labs/newman"
 )
 
 func NewmanScope(ctx context.Context) {}

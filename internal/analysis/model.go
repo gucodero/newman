@@ -9,7 +9,7 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
-	"github.com/gucodero/newman"
+	"github.com/keltam-labs/newman"
 )
 
 // Provider is a module: what provides the values of a type. There are four

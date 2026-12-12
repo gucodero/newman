@@ -77,7 +77,7 @@ type Info struct {
 }
 
 // DocURL is where the documentation of every code lives, one anchor per code.
-const DocURL = "https://github.com/gucodero/newman/blob/main/doc/diagnostics.md"
+const DocURL = "https://github.com/keltam-labs/newman/blob/main/doc/diagnostics.md"
 
 // URL returns the address of the documentation of the code.
 func (i Info) URL() string { return DocURL + "#" + strings.ToLower(string(i.Code)) }
@@ -495,6 +495,6 @@ de newman.`},
 
 	{Internal, Error, "Error interno de newman", `
 newman encontró un estado que no debería ocurrir. Es un bug: repórtalo en
-https://github.com/gucodero/newman/issues con el mensaje y, si puedes, el
+https://github.com/keltam-labs/newman/issues con el mensaje y, si puedes, el
 código que lo produce.`},
 }

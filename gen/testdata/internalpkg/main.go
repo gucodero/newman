@@ -3,8 +3,8 @@
 package main
 
 import (
-	"github.com/gucodero/newman/gen/testdata/internalpkg/internal/cfg"
-	"github.com/gucodero/newman/gen/testdata/internalpkg/store"
+	"github.com/keltam-labs/newman/gen/testdata/internalpkg/internal/cfg"
+	"github.com/keltam-labs/newman/gen/testdata/internalpkg/store"
 )
 
 func NewmanApplication(c *cfg.Config, s *store.Store) {}

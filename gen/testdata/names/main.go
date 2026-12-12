@@ -3,9 +3,9 @@
 package main
 
 import (
-	"github.com/gucodero/newman"
-	ra "github.com/gucodero/newman/gen/testdata/names/a/route"
-	rb "github.com/gucodero/newman/gen/testdata/names/b/route"
+	"github.com/keltam-labs/newman"
+	ra "github.com/keltam-labs/newman/gen/testdata/names/a/route"
+	rb "github.com/keltam-labs/newman/gen/testdata/names/b/route"
 )
 
 // The build method of infoSingleton is buildInfoSingleton too.

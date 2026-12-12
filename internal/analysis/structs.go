@@ -10,8 +10,8 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
-	"github.com/gucodero/newman"
-	"github.com/gucodero/newman/internal/diag"
+	"github.com/keltam-labs/newman"
+	"github.com/keltam-labs/newman/internal/diag"
 )
 
 // A struct module is a struct type that a rule of newman.yaml matches

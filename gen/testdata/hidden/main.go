@@ -2,7 +2,7 @@
 // places where the variable would hide the type.
 package main
 
-import "github.com/gucodero/newman"
+import "github.com/keltam-labs/newman"
 
 // The container registers it in a method whose receiver is m.
 type m struct{}

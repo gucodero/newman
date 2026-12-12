@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/gucodero/newman/main/newman.schema.json",
+  "$id": "https://raw.githubusercontent.com/keltam-labs/newman/main/newman.schema.json",
   "title": "newman.yaml",
   "description": "Configuración de newman: reglas que declaran qué otras funciones son constructores y qué structs son módulos, con la vida de sus módulos. Se suman a las convenciones New<Name>Singleton, New<Name>Factory y New<Name>Scoped.",
   "type": "object",

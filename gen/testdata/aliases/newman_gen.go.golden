@@ -5,10 +5,10 @@ package main
 import (
 	sync2 "sync"
 
-	"github.com/gucodero/newman"
-	newman2 "github.com/gucodero/newman/gen/testdata/aliases/newman"
-	p0pkg "github.com/gucodero/newman/gen/testdata/aliases/p0"
-	"github.com/gucodero/newman/gen/testdata/aliases/sync"
+	"github.com/keltam-labs/newman"
+	newman2 "github.com/keltam-labs/newman/gen/testdata/aliases/newman"
+	p0pkg "github.com/keltam-labs/newman/gen/testdata/aliases/p0"
+	"github.com/keltam-labs/newman/gen/testdata/aliases/sync"
 )
 
 // newmanModules holds every module of the dependency graph. Singleton

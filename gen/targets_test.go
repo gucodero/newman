@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gucodero/newman/internal/diag"
+	"github.com/keltam-labs/newman/internal/diag"
 )
 
 const targetsModule = "example.com/twographs"
@@ -145,7 +145,7 @@ func TestTargetGraphs(t *testing.T) {
 				server: {"*example.com/twographs/api.Controller", "*example.com/twographs/api.Hook", "*net/http.Request"},
 				mcp: {
 					"*example.com/twographs/api.Handler", "*example.com/twographs/api.Hook", "*example.com/twographs/api.MCP",
-					"context.Context", "example.com/twographs/api.Service", "github.com/gucodero/newman.All[example.com/twographs/api.Service]",
+					"context.Context", "example.com/twographs/api.Service", "github.com/keltam-labs/newman.All[example.com/twographs/api.Service]",
 				},
 			} {
 				if got := moduleTypes(res); !slices.Equal(got, want) {

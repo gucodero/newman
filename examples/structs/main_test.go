@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gucodero/newman/examples/structs/users"
+	"github.com/keltam-labs/newman/examples/structs/users"
 )
 
 type fixedClock struct{}

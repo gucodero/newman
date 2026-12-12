@@ -3,9 +3,9 @@ package main
 import (
 	stdsync "sync"
 
-	"github.com/gucodero/newman/gen/testdata/aliases/newman"
-	"github.com/gucodero/newman/gen/testdata/aliases/p0"
-	"github.com/gucodero/newman/gen/testdata/aliases/sync"
+	"github.com/keltam-labs/newman/gen/testdata/aliases/newman"
+	"github.com/keltam-labs/newman/gen/testdata/aliases/p0"
+	"github.com/keltam-labs/newman/gen/testdata/aliases/sync"
 )
 
 var mu stdsync.Mutex

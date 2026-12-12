@@ -3,7 +3,7 @@ package main
 import (
 	"testing"
 
-	"github.com/gucodero/newman"
+	"github.com/keltam-labs/newman"
 )
 
 func TestRunAppInjectsDependencies(t *testing.T) {

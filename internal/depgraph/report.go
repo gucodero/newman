@@ -9,8 +9,8 @@ import (
 
 	"github.com/dominikbraun/graph"
 
-	"github.com/gucodero/newman/internal/analysis"
-	"github.com/gucodero/newman/internal/diag"
+	"github.com/keltam-labs/newman/internal/analysis"
+	"github.com/keltam-labs/newman/internal/diag"
 )
 
 // reportMissing reports that parameter q needs a module that does not

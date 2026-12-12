@@ -12,9 +12,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gucodero/newman"
-	"github.com/gucodero/newman/internal/config"
-	"github.com/gucodero/newman/internal/diag"
+	"github.com/keltam-labs/newman"
+	"github.com/keltam-labs/newman/internal/config"
+	"github.com/keltam-labs/newman/internal/diag"
 )
 
 func TestClassifyName(t *testing.T) {

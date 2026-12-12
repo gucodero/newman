@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/gucodero/newman"
+	"github.com/keltam-labs/newman"
 )
 
 type database interface{ Query() string }

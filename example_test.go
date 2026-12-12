@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/gucodero/newman"
+	"github.com/keltam-labs/newman"
 )
 
 type Database interface{ Query() string }

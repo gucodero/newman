@@ -5,7 +5,7 @@ package app
 import (
 	"sync"
 
-	"github.com/gucodero/newman"
+	"github.com/keltam-labs/newman"
 )
 
 // newmanModules holds every module of the dependency graph. Singleton

@@ -10,7 +10,7 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
-	"github.com/gucodero/newman/internal/analysis"
+	"github.com/keltam-labs/newman/internal/analysis"
 )
 
 // StructFile is the source of analysis.StructsFilename for a package: the

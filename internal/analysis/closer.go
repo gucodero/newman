@@ -3,7 +3,7 @@ package analysis
 import (
 	"go/types"
 
-	"github.com/gucodero/newman"
+	"github.com/keltam-labs/newman"
 )
 
 // Closer is the Close method of a module's type.

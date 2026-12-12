@@ -6,8 +6,8 @@ import (
 	"go/types"
 	"slices"
 
-	"github.com/gucodero/newman/internal/analysis"
-	"github.com/gucodero/newman/internal/diag"
+	"github.com/keltam-labs/newman/internal/analysis"
+	"github.com/keltam-labs/newman/internal/diag"
 )
 
 // ModuleKey identifies a candidate by its qualified type and identifier.

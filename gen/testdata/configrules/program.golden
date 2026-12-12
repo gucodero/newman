@@ -1,7 +1,7 @@
 {
-  "package": "github.com/gucodero/newman/gen/testdata/configrules",
+  "package": "github.com/keltam-labs/newman/gen/testdata/configrules",
   "application": {
-    "func": "github.com/gucodero/newman/gen/testdata/configrules.NewmanApplication",
+    "func": "github.com/keltam-labs/newman/gen/testdata/configrules.NewmanApplication",
     "file": "main.go",
     "line": 23,
     "column": 6,
@@ -16,11 +16,11 @@
   "modules": [
     {
       "id": 0,
-      "type": "*github.com/gucodero/newman/gen/testdata/configrules.Config",
+      "type": "*github.com/keltam-labs/newman/gen/testdata/configrules.Config",
       "kind": "constructor",
       "lifetime": "singleton",
       "inScope": false,
-      "func": "github.com/gucodero/newman/gen/testdata/configrules.NewConfigSingleton",
+      "func": "github.com/keltam-labs/newman/gen/testdata/configrules.NewConfigSingleton",
       "file": "main.go",
       "line": 7,
       "column": 6,
@@ -30,11 +30,11 @@
     },
     {
       "id": 1,
-      "type": "*github.com/gucodero/newman/gen/testdata/configrules.HTTPClient",
+      "type": "*github.com/keltam-labs/newman/gen/testdata/configrules.HTTPClient",
       "kind": "constructor",
       "lifetime": "singleton",
       "inScope": false,
-      "func": "github.com/gucodero/newman/gen/testdata/configrules.NewHTTPClient",
+      "func": "github.com/keltam-labs/newman/gen/testdata/configrules.NewHTTPClient",
       "file": "main.go",
       "line": 12,
       "column": 6,
@@ -50,11 +50,11 @@
     },
     {
       "id": 2,
-      "type": "*github.com/gucodero/newman/gen/testdata/configrules.UsersHandler",
+      "type": "*github.com/keltam-labs/newman/gen/testdata/configrules.UsersHandler",
       "kind": "constructor",
       "lifetime": "factory",
       "inScope": false,
-      "func": "github.com/gucodero/newman/gen/testdata/configrules.NewUsersHandler",
+      "func": "github.com/keltam-labs/newman/gen/testdata/configrules.NewUsersHandler",
       "file": "main.go",
       "line": 17,
       "column": 6,

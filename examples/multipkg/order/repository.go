@@ -1,7 +1,7 @@
 // Package order contains the order repository.
 package order
 
-import "github.com/gucodero/newman/examples/multipkg/database"
+import "github.com/keltam-labs/newman/examples/multipkg/database"
 
 // Repository reads orders.
 type Repository struct {

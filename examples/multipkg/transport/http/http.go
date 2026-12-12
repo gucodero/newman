@@ -6,10 +6,10 @@ import (
 	"fmt"
 	nethttp "net/http"
 
-	"github.com/gucodero/newman"
-	"github.com/gucodero/newman/examples/multipkg/config"
-	"github.com/gucodero/newman/examples/multipkg/service"
-	"github.com/gucodero/newman/examples/multipkg/user"
+	"github.com/keltam-labs/newman"
+	"github.com/keltam-labs/newman/examples/multipkg/config"
+	"github.com/keltam-labs/newman/examples/multipkg/service"
+	"github.com/keltam-labs/newman/examples/multipkg/user"
 )
 
 // Handler serves the report endpoint.

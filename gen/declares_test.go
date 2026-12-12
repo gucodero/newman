@@ -14,7 +14,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/gucodero/newman/internal/analysis"
+	"github.com/keltam-labs/newman/internal/analysis"
 )
 
 // TestGeneratedFileNames pins what other generators read from gen instead of

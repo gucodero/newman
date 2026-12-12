@@ -3,7 +3,7 @@
 // that do not declare that variable.
 package main
 
-import "github.com/gucodero/newman"
+import "github.com/keltam-labs/newman"
 
 type app struct{}
 

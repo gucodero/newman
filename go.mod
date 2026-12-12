@@ -1,4 +1,4 @@
-module github.com/gucodero/newman
+module github.com/keltam-labs/newman
 
 go 1.26.0
 

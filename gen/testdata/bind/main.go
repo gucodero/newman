@@ -5,7 +5,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/gucodero/newman"
+	"github.com/keltam-labs/newman"
 )
 
 var log []string

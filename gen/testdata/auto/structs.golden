@@ -6,7 +6,7 @@ package main
 import (
 	"context"
 
-	"github.com/gucodero/newman"
+	"github.com/keltam-labs/newman"
 )
 
 // NewConfigService returns a new ConfigService with its fields set. newman generates it
