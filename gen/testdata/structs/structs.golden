@@ -4,7 +4,7 @@
 package main
 
 import (
-	"github.com/gucodero/newman/gen/testdata/structs/users"
+	"github.com/keltam-labs/newman/gen/testdata/structs/users"
 )
 
 // newHealthController returns a new healthController with its fields set. newman generates it
@@ -19,8 +19,8 @@ func newHealthController(users *users.UsersService) *healthController {
 package users
 
 import (
-	"github.com/gucodero/newman"
-	"github.com/gucodero/newman/gen/testdata/structs/store"
+	"github.com/keltam-labs/newman"
+	"github.com/keltam-labs/newman/gen/testdata/structs/store"
 )
 
 // NewUsersController returns a new UsersController with its fields set. newman generates it

@@ -1,7 +1,7 @@
 // Package store has a module whose type belongs to its internal package.
 package store
 
-import "github.com/gucodero/newman/gen/testdata/internalpkg/store/internal/pg"
+import "github.com/keltam-labs/newman/gen/testdata/internalpkg/store/internal/pg"
 
 type Store struct{}
 

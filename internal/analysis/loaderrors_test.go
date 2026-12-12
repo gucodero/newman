@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gucodero/newman/internal/diag"
+	"github.com/keltam-labs/newman/internal/diag"
 )
 
 func TestReportCompilerOutput(t *testing.T) {

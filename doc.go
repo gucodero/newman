@@ -119,7 +119,7 @@
 //
 // Add a go:generate directive to the package that declares NewmanApplication:
 //
-//	//go:generate go run github.com/gucodero/newman/cmd/newman ./...
+//	//go:generate go run github.com/keltam-labs/newman/cmd/newman ./...
 //
 // Errors such as circular dependencies, missing providers or duplicated
 // providers are reported with file:line:column positions when the generator

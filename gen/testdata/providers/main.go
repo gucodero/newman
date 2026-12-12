@@ -3,7 +3,7 @@
 // NewmanApplication.
 package main
 
-import "github.com/gucodero/newman"
+import "github.com/keltam-labs/newman"
 
 type Config struct{}
 

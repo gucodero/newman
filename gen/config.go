@@ -1,6 +1,6 @@
 package gen
 
-import "github.com/gucodero/newman/internal/config"
+import "github.com/keltam-labs/newman/internal/config"
 
 // ConfigFile is a parsed newman.yaml. Rules are in file order.
 type ConfigFile struct {

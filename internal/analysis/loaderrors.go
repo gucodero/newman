@@ -11,8 +11,8 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
-	"github.com/gucodero/newman/internal/config"
-	"github.com/gucodero/newman/internal/diag"
+	"github.com/keltam-labs/newman/internal/config"
+	"github.com/keltam-labs/newman/internal/diag"
 )
 
 // collectLoadErrors converts go list, parse and type errors into diagnostics,

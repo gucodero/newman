@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 
-	"github.com/gucodero/newman"
+	"github.com/keltam-labs/newman"
 )
 
 type T struct{}

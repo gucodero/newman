@@ -6,5 +6,5 @@ rules:
   - structs: "*Service"
     lifetime: singleton
   - structs: "*Repo"
-    packages: "github.com/gucodero/newman/gen/testdata/structs/..."
+    packages: "github.com/keltam-labs/newman/gen/testdata/structs/..."
     lifetime: scoped

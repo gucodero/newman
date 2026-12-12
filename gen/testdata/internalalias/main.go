@@ -2,7 +2,7 @@
 // of package store, which names them with aliases that main can use.
 package main
 
-import "github.com/gucodero/newman/gen/testdata/internalalias/store"
+import "github.com/keltam-labs/newman/gen/testdata/internalalias/store"
 
 func NewmanApplication(st *store.Stats, s *store.Store) {}
 

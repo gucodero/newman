@@ -5,8 +5,8 @@ package main
 import (
 	"sync"
 
-	"github.com/gucodero/newman"
-	"github.com/gucodero/newman/examples/structs/users"
+	"github.com/keltam-labs/newman"
+	"github.com/keltam-labs/newman/examples/structs/users"
 )
 
 // newmanModules holds every module of the dependency graph. Singleton

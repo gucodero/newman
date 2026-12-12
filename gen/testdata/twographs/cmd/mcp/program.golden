@@ -53,7 +53,7 @@
     },
     {
       "id": 2,
-      "type": "github.com/gucodero/newman.All[example.com/twographs/api.Service]",
+      "type": "github.com/keltam-labs/newman.All[example.com/twographs/api.Service]",
       "kind": "collection",
       "lifetime": "factory",
       "inScope": false,

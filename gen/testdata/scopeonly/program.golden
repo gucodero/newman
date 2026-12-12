@@ -1,7 +1,7 @@
 {
-  "package": "github.com/gucodero/newman/gen/testdata/scopeonly",
+  "package": "github.com/keltam-labs/newman/gen/testdata/scopeonly",
   "application": {
-    "func": "github.com/gucodero/newman/gen/testdata/scopeonly.NewmanApplication",
+    "func": "github.com/keltam-labs/newman/gen/testdata/scopeonly.NewmanApplication",
     "file": "main.go",
     "line": 8,
     "column": 6,
@@ -10,11 +10,11 @@
   "modules": [
     {
       "id": 0,
-      "type": "*github.com/gucodero/newman/gen/testdata/scopeonly.Span",
+      "type": "*github.com/keltam-labs/newman/gen/testdata/scopeonly.Span",
       "kind": "constructor",
       "lifetime": "scoped",
       "inScope": true,
-      "func": "github.com/gucodero/newman/gen/testdata/scopeonly.NewSpanScoped",
+      "func": "github.com/keltam-labs/newman/gen/testdata/scopeonly.NewSpanScoped",
       "file": "main.go",
       "line": 6,
       "column": 6,

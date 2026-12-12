@@ -27,11 +27,11 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
-	"github.com/gucodero/newman/internal/analysis"
-	"github.com/gucodero/newman/internal/codegen"
-	"github.com/gucodero/newman/internal/config"
-	"github.com/gucodero/newman/internal/depgraph"
-	"github.com/gucodero/newman/internal/diag"
+	"github.com/keltam-labs/newman/internal/analysis"
+	"github.com/keltam-labs/newman/internal/codegen"
+	"github.com/keltam-labs/newman/internal/config"
+	"github.com/keltam-labs/newman/internal/depgraph"
+	"github.com/keltam-labs/newman/internal/diag"
 )
 
 // DefaultFilename is the name of the generated file.

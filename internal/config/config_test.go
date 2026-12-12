@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gucodero/newman"
-	"github.com/gucodero/newman/internal/diag"
+	"github.com/keltam-labs/newman"
+	"github.com/keltam-labs/newman/internal/diag"
 )
 
 func TestParse(t *testing.T) {

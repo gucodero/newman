@@ -1,7 +1,7 @@
 {
-  "package": "github.com/gucodero/newman/gen/testdata/captive",
+  "package": "github.com/keltam-labs/newman/gen/testdata/captive",
   "application": {
-    "func": "github.com/gucodero/newman/gen/testdata/captive.NewmanApplication",
+    "func": "github.com/keltam-labs/newman/gen/testdata/captive.NewmanApplication",
     "file": "main.go",
     "line": 11,
     "column": 6,
@@ -16,11 +16,11 @@
   "modules": [
     {
       "id": 0,
-      "type": "*github.com/gucodero/newman/gen/testdata/captive.Request",
+      "type": "*github.com/keltam-labs/newman/gen/testdata/captive.Request",
       "kind": "constructor",
       "lifetime": "factory",
       "inScope": false,
-      "func": "github.com/gucodero/newman/gen/testdata/captive.NewRequestFactory",
+      "func": "github.com/keltam-labs/newman/gen/testdata/captive.NewRequestFactory",
       "file": "main.go",
       "line": 5,
       "column": 6,
@@ -30,11 +30,11 @@
     },
     {
       "id": 1,
-      "type": "*github.com/gucodero/newman/gen/testdata/captive.Cache",
+      "type": "*github.com/keltam-labs/newman/gen/testdata/captive.Cache",
       "kind": "constructor",
       "lifetime": "singleton",
       "inScope": false,
-      "func": "github.com/gucodero/newman/gen/testdata/captive.NewCacheSingleton",
+      "func": "github.com/keltam-labs/newman/gen/testdata/captive.NewCacheSingleton",
       "file": "main.go",
       "line": 9,
       "column": 6,

@@ -3,7 +3,7 @@ package codegen
 import (
 	"fmt"
 
-	"github.com/gucodero/newman"
+	"github.com/keltam-labs/newman"
 )
 
 func (gen *generator) writeModulesType() {

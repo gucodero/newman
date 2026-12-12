@@ -1,7 +1,7 @@
 {
-  "package": "github.com/gucodero/newman/gen/testdata/stale",
+  "package": "github.com/keltam-labs/newman/gen/testdata/stale",
   "application": {
-    "func": "github.com/gucodero/newman/gen/testdata/stale.NewmanApplication",
+    "func": "github.com/keltam-labs/newman/gen/testdata/stale.NewmanApplication",
     "file": "main.go",
     "line": 7,
     "column": 6,
@@ -16,11 +16,11 @@
   "modules": [
     {
       "id": 0,
-      "type": "*github.com/gucodero/newman/gen/testdata/stale.Config",
+      "type": "*github.com/keltam-labs/newman/gen/testdata/stale.Config",
       "kind": "constructor",
       "lifetime": "singleton",
       "inScope": false,
-      "func": "github.com/gucodero/newman/gen/testdata/stale.NewConfigSingleton",
+      "func": "github.com/keltam-labs/newman/gen/testdata/stale.NewConfigSingleton",
       "file": "main.go",
       "line": 5,
       "column": 6,

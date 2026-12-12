@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/gucodero/newman"
+	"github.com/keltam-labs/newman"
 )
 
 type RequestID string

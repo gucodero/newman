@@ -62,9 +62,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/gucodero/newman/internal/analysis"
-	"github.com/gucodero/newman/internal/depgraph"
-	"github.com/gucodero/newman/internal/diag"
+	"github.com/keltam-labs/newman/internal/analysis"
+	"github.com/keltam-labs/newman/internal/depgraph"
+	"github.com/keltam-labs/newman/internal/diag"
 	"golang.org/x/tools/go/packages"
 )
 

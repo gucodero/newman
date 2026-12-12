@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gucodero/newman/internal/analysis"
-	"github.com/gucodero/newman/internal/depgraph"
+	"github.com/keltam-labs/newman/internal/analysis"
+	"github.com/keltam-labs/newman/internal/depgraph"
 )
 
 func generate(t *testing.T, fixture string) []byte {

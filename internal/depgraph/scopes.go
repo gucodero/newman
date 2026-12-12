@@ -5,9 +5,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/gucodero/newman"
-	"github.com/gucodero/newman/internal/analysis"
-	"github.com/gucodero/newman/internal/diag"
+	"github.com/keltam-labs/newman"
+	"github.com/keltam-labs/newman/internal/analysis"
+	"github.com/keltam-labs/newman/internal/diag"
 )
 
 // checkScopes reports singletons and the application that depend on a module

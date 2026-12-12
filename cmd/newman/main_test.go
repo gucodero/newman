@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gucodero/newman/internal/diag"
+	"github.com/keltam-labs/newman/internal/diag"
 )
 
 // chdir changes the working directory for the duration of the test; the CLI

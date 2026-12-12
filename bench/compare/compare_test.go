@@ -3,8 +3,8 @@ package compare
 import (
 	"testing"
 
-	"github.com/gucodero/newman"
-	"github.com/gucodero/newman/bench/app"
+	"github.com/keltam-labs/newman"
+	"github.com/keltam-labs/newman/bench/app"
 	"github.com/samber/do/v2"
 )
 

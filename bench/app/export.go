@@ -3,7 +3,7 @@ package app
 import (
 	"errors"
 
-	"github.com/gucodero/newman"
+	"github.com/keltam-labs/newman"
 )
 
 // Entry points for bench/compare, a separate module that measures the same

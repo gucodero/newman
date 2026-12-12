@@ -1,6 +1,6 @@
 package dep
 
-import "github.com/gucodero/newman"
+import "github.com/keltam-labs/newman"
 
 type hidden struct{}
 

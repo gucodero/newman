@@ -11,7 +11,7 @@
 //	go generate ./examples/multipkg
 package main
 
-//go:generate go run github.com/gucodero/newman/cmd/newman ./...
+//go:generate go run github.com/keltam-labs/newman/cmd/newman ./...
 
 import (
 	"fmt"
@@ -19,9 +19,9 @@ import (
 	nethttp "net/http"
 	"net/http/httptest"
 
-	"github.com/gucodero/newman"
-	"github.com/gucodero/newman/examples/multipkg/database"
-	"github.com/gucodero/newman/examples/multipkg/service"
+	"github.com/keltam-labs/newman"
+	"github.com/keltam-labs/newman/examples/multipkg/database"
+	"github.com/keltam-labs/newman/examples/multipkg/service"
 )
 
 // NewmanApplication receives fully built dependencies from runApp.

@@ -7,13 +7,13 @@
 //	go generate ./examples/structs
 package main
 
-//go:generate go run github.com/gucodero/newman/cmd/newman ./...
+//go:generate go run github.com/keltam-labs/newman/cmd/newman ./...
 
 import (
 	"fmt"
 	"log"
 
-	"github.com/gucodero/newman/examples/structs/users"
+	"github.com/keltam-labs/newman/examples/structs/users"
 )
 
 // NewmanApplication receives a controller, built with its service, store and

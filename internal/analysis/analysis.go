@@ -17,9 +17,9 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
-	"github.com/gucodero/newman"
-	"github.com/gucodero/newman/internal/config"
-	"github.com/gucodero/newman/internal/diag"
+	"github.com/keltam-labs/newman"
+	"github.com/keltam-labs/newman/internal/config"
+	"github.com/keltam-labs/newman/internal/diag"
 )
 
 const (
@@ -39,7 +39,7 @@ const (
 	scopedSuffix    = "Scoped"
 
 	// RuntimePath is the import path of the newman runtime package.
-	RuntimePath = "github.com/gucodero/newman"
+	RuntimePath = "github.com/keltam-labs/newman"
 )
 
 // suffixes are those of the conventions, by the lifetime they give.

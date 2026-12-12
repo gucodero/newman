@@ -3,7 +3,7 @@ package codegen
 import (
 	"strings"
 
-	"github.com/gucodero/newman/internal/analysis"
+	"github.com/keltam-labs/newman/internal/analysis"
 )
 
 // writeRunApp writes runApp, which resolves the parameters of

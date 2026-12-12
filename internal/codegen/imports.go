@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/gucodero/newman/internal/analysis"
+	"github.com/keltam-labs/newman/internal/analysis"
 )
 
 // importSet assigns collision-free names to the packages referenced by the

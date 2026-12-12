@@ -1,8 +1,8 @@
 package main
 
 import (
-	"github.com/gucodero/newman/gen/testdata/cycle/a"
-	"github.com/gucodero/newman/gen/testdata/cycle/c"
+	"github.com/keltam-labs/newman/gen/testdata/cycle/a"
+	"github.com/keltam-labs/newman/gen/testdata/cycle/c"
 )
 
 type pinger struct{ a *a.A }

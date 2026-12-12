@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/gucodero/newman/gen"
+	"github.com/keltam-labs/newman/gen"
 )
 
 func TestParseConfig(t *testing.T) {

@@ -1,7 +1,7 @@
 {
-  "package": "github.com/gucodero/newman/gen/testdata/args",
+  "package": "github.com/keltam-labs/newman/gen/testdata/args",
   "application": {
-    "func": "github.com/gucodero/newman/gen/testdata/args.NewmanApplication",
+    "func": "github.com/keltam-labs/newman/gen/testdata/args.NewmanApplication",
     "file": "main.go",
     "line": 67,
     "column": 6,
@@ -21,11 +21,11 @@
   "modules": [
     {
       "id": 0,
-      "type": "*github.com/gucodero/newman/gen/testdata/args.DB",
+      "type": "*github.com/keltam-labs/newman/gen/testdata/args.DB",
       "kind": "constructor",
       "lifetime": "singleton",
       "inScope": false,
-      "func": "github.com/gucodero/newman/gen/testdata/args.NewDBSingleton",
+      "func": "github.com/keltam-labs/newman/gen/testdata/args.NewDBSingleton",
       "file": "main.go",
       "line": 17,
       "column": 6,
@@ -35,11 +35,11 @@
     },
     {
       "id": 1,
-      "type": "*github.com/gucodero/newman/gen/testdata/args.Clock",
+      "type": "*github.com/keltam-labs/newman/gen/testdata/args.Clock",
       "kind": "constructor",
       "lifetime": "factory",
       "inScope": false,
-      "func": "github.com/gucodero/newman/gen/testdata/args.NewClockFactory",
+      "func": "github.com/keltam-labs/newman/gen/testdata/args.NewClockFactory",
       "file": "main.go",
       "line": 27,
       "column": 6,
@@ -49,17 +49,17 @@
     },
     {
       "id": 2,
-      "type": "*github.com/gucodero/newman/gen/testdata/args.Report",
+      "type": "*github.com/keltam-labs/newman/gen/testdata/args.Report",
       "kind": "constructor",
       "lifetime": "factory",
       "inScope": false,
-      "func": "github.com/gucodero/newman/gen/testdata/args.NewReportFactory",
+      "func": "github.com/keltam-labs/newman/gen/testdata/args.NewReportFactory",
       "file": "main.go",
       "line": 38,
       "column": 6,
       "args": [
-        "github.com/gucodero/newman/gen/testdata/args.UserID",
-        "github.com/gucodero/newman/gen/testdata/args.Region"
+        "github.com/keltam-labs/newman/gen/testdata/args.UserID",
+        "github.com/keltam-labs/newman/gen/testdata/args.Region"
       ],
       "dependencies": [
         {
@@ -88,12 +88,12 @@
     },
     {
       "id": 3,
-      "type": "github.com/gucodero/newman/gen/testdata/args.Greeting",
+      "type": "github.com/keltam-labs/newman/gen/testdata/args.Greeting",
       "name": "formal",
       "kind": "constructor",
       "lifetime": "factory",
       "inScope": false,
-      "func": "github.com/gucodero/newman/gen/testdata/args.NewFormalGreetingFactory",
+      "func": "github.com/keltam-labs/newman/gen/testdata/args.NewFormalGreetingFactory",
       "file": "main.go",
       "line": 54,
       "column": 6,
@@ -112,11 +112,11 @@
     },
     {
       "id": 4,
-      "type": "*github.com/gucodero/newman/gen/testdata/args.Handler",
+      "type": "*github.com/keltam-labs/newman/gen/testdata/args.Handler",
       "kind": "constructor",
       "lifetime": "singleton",
       "inScope": false,
-      "func": "github.com/gucodero/newman/gen/testdata/args.NewHandlerSingleton",
+      "func": "github.com/keltam-labs/newman/gen/testdata/args.NewHandlerSingleton",
       "file": "main.go",
       "line": 63,
       "column": 6,

@@ -4,6 +4,6 @@
 
 package main
 
-import "github.com/gucodero/newman/gen/testdata/stale/removed"
+import "github.com/keltam-labs/newman/gen/testdata/stale/removed"
 
 func runApp(app func(*removed.Thing)) error { return nil }

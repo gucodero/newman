@@ -81,11 +81,11 @@ func main() {
 ## Instalación
 
 ```sh
-go get github.com/gucodero/newman
+go get github.com/keltam-labs/newman
 ```
 
 Requiere Go 1.26 o superior, y está probado hasta Go 1.27. El paquete de runtime
-(`github.com/gucodero/newman`) sólo depende de la librería estándar; las
+(`github.com/keltam-labs/newman`) sólo depende de la librería estándar; las
 dependencias del generador (`golang.org/x/tools`, `github.com/dominikbraun/graph`)
 no llegan a tu binario.
 
@@ -131,7 +131,7 @@ func NewGreeterFactory(s store.Store) *Greeter { return &Greeter{store: s} }
 // main.go
 package main
 
-//go:generate go run github.com/gucodero/newman/cmd/newman ./...
+//go:generate go run github.com/keltam-labs/newman/cmd/newman ./...
 
 func NewmanApplication(g *service.Greeter) error {
 	fmt.Println(g.Greet())
@@ -197,7 +197,7 @@ ya tiene sus propios nombres (`NewHTTPClient`, `UsersController`), un
 structs son módulos y con qué vida, sin tocar newman:
 
 ```yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/gucodero/newman/main/newman.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/keltam-labs/newman/main/newman.schema.json
 version: 1
 rules:
   - funcs: "New*Client"         # NewHTTPClient, NewStripeClient...
@@ -988,7 +988,7 @@ newman [flags] [packages]
               muestra la documentación de un código de diagnóstico y termina
 ```
 
-En CI, `go run github.com/gucodero/newman/cmd/newman -check ./...` detecta un
+En CI, `go run github.com/keltam-labs/newman/cmd/newman -check ./...` detecta un
 `newman_gen.go` que alguien olvidó regenerar:
 
 ```
@@ -1028,7 +1028,7 @@ newman: newman_gen.go is out of date; run go generate
           "hint: main.NewConfigSingleton provides main.Config; did you mean that type?",
           "declare a constructor New<Name>Singleton, New<Name>Factory or New<Name>Scoped that returns *main.Config, or make it a module with a rule of newman.yaml"
         ],
-        "doc": "https://github.com/gucodero/newman/blob/main/doc/diagnostics.md#nm401"
+        "doc": "https://github.com/keltam-labs/newman/blob/main/doc/diagnostics.md#nm401"
       }
     ]
   }
@@ -1380,7 +1380,7 @@ diferencia es la asignación del scope y el lock de su slot lazy.
 
 ## Como librería: `gen`
 
-[`github.com/gucodero/newman/gen`](gen/gen.go) corre newman desde otro
+[`github.com/keltam-labs/newman/gen`](gen/gen.go) corre newman desde otro
 programa, como hace netman para encadenar tagman, newman y su propio
 generador en memoria:
 
@@ -1488,6 +1488,9 @@ del módulo (el primer directorio con `go.mod`; sin ninguno, hasta la raíz del
 sistema de archivos).
 
 ## Cambios incompatibles
+
+- **Sin publicar**. Actualiza los imports y las directivas `go:generate` de
+  newman a `github.com/keltam-labs/newman` y vuelve a generar el código.
 
 - **v0.10.0:** `gen.Config` incorpora `TargetPackage` y `Roots`. Los
   literales de Go sin nombres de campo deben migrar a literales con nombres.

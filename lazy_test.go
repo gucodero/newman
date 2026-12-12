@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gucodero/newman"
+	"github.com/keltam-labs/newman"
 )
 
 func TestLazyBuildsOnceConcurrently(t *testing.T) {

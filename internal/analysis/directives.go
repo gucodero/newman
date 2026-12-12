@@ -11,7 +11,7 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
-	"github.com/gucodero/newman/internal/diag"
+	"github.com/keltam-labs/newman/internal/diag"
 )
 
 // Directives are comments of the form //newman:<verb> <args> placed in the

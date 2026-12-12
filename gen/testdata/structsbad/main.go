@@ -1,7 +1,7 @@
 // Package main has struct modules with errors.
 package main
 
-import "github.com/gucodero/newman"
+import "github.com/keltam-labs/newman"
 
 // An interface matched by a structs rule.
 type MailService interface{ Send() }

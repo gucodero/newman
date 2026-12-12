@@ -5,7 +5,7 @@ import (
 	"go/types"
 	"strings"
 
-	"github.com/gucodero/newman/internal/diag"
+	"github.com/keltam-labs/newman/internal/diag"
 )
 
 // CheckAccess verifies that the generated file, which will live in package

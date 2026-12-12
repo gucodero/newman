@@ -1,6 +1,6 @@
 package main
 
-import "github.com/gucodero/newman"
+import "github.com/keltam-labs/newman"
 
 type A struct{ b newman.Provider[*B] }
 

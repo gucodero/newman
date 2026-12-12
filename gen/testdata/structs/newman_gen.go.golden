@@ -7,9 +7,9 @@ import (
 	"errors"
 	"sync"
 
-	"github.com/gucodero/newman"
-	"github.com/gucodero/newman/gen/testdata/structs/store"
-	"github.com/gucodero/newman/gen/testdata/structs/users"
+	"github.com/keltam-labs/newman"
+	"github.com/keltam-labs/newman/gen/testdata/structs/store"
+	"github.com/keltam-labs/newman/gen/testdata/structs/users"
 )
 
 // newmanModules holds every module of the dependency graph. Singleton

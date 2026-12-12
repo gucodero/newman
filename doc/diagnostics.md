@@ -576,5 +576,5 @@ de newman.
 ## NM901: Error interno de newman
 
 newman encontró un estado que no debería ocurrir. Es un bug: repórtalo en
-https://github.com/gucodero/newman/issues con el mensaje y, si puedes, el
+https://github.com/keltam-labs/newman/issues con el mensaje y, si puedes, el
 código que lo produce.

@@ -6,8 +6,8 @@ package users
 import (
 	"log/slog"
 
-	"github.com/gucodero/newman"
-	"github.com/gucodero/newman/gen/testdata/structs/store"
+	"github.com/keltam-labs/newman"
+	"github.com/keltam-labs/newman/gen/testdata/structs/store"
 )
 
 // Handler is bound to UsersController.

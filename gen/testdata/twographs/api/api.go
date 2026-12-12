@@ -4,7 +4,7 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/gucodero/newman"
+	"github.com/keltam-labs/newman"
 )
 
 type Controller struct{ Request *http.Request }

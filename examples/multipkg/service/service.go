@@ -4,9 +4,9 @@ package service
 import (
 	"strings"
 
-	"github.com/gucodero/newman/examples/multipkg/logging"
-	"github.com/gucodero/newman/examples/multipkg/order"
-	"github.com/gucodero/newman/examples/multipkg/user"
+	"github.com/keltam-labs/newman/examples/multipkg/logging"
+	"github.com/keltam-labs/newman/examples/multipkg/order"
+	"github.com/keltam-labs/newman/examples/multipkg/user"
 )
 
 // Report summarizes users and orders.

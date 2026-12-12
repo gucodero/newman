@@ -7,12 +7,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gucodero/newman"
-	"github.com/gucodero/newman/examples/multipkg/database"
-	"github.com/gucodero/newman/examples/multipkg/order"
-	"github.com/gucodero/newman/examples/multipkg/service"
-	"github.com/gucodero/newman/examples/multipkg/transport/http"
-	"github.com/gucodero/newman/examples/multipkg/user"
+	"github.com/keltam-labs/newman"
+	"github.com/keltam-labs/newman/examples/multipkg/database"
+	"github.com/keltam-labs/newman/examples/multipkg/order"
+	"github.com/keltam-labs/newman/examples/multipkg/service"
+	"github.com/keltam-labs/newman/examples/multipkg/transport/http"
+	"github.com/keltam-labs/newman/examples/multipkg/user"
 )
 
 // The modules are process-wide, so this single test checks laziness first,

@@ -2,7 +2,7 @@
 // which the hints of the diagnostics say what to write in //newman:inject.
 package main
 
-import "github.com/gucodero/newman"
+import "github.com/keltam-labs/newman"
 
 type Queue struct{}
 

@@ -2,7 +2,7 @@
 // that receives every module of a type.
 package main
 
-import "github.com/gucodero/newman"
+import "github.com/keltam-labs/newman"
 
 type Route struct{}
 

@@ -1,7 +1,7 @@
 // Package user contains the user repository.
 package user
 
-import "github.com/gucodero/newman/examples/multipkg/database"
+import "github.com/keltam-labs/newman/examples/multipkg/database"
 
 // Repository reads users.
 type Repository struct {

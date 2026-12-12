@@ -40,7 +40,7 @@ import (
 )
 
 const (
-	modulePath = "github.com/gucodero/newman"
+	modulePath = "github.com/keltam-labs/newman"
 	// compareDir holds the module that measures other libraries. Its
 	// benchmarks are named <Scenario>/<library>.
 	compareDir = "bench/compare"

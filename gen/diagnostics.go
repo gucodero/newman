@@ -7,7 +7,7 @@ import (
 	"io/fs"
 	"os"
 
-	"github.com/gucodero/newman/internal/diag"
+	"github.com/keltam-labs/newman/internal/diag"
 )
 
 // Diagnostic is a problem in the code, with a stable code such as NM401

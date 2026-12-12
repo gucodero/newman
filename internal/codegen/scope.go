@@ -3,7 +3,7 @@ package codegen
 import (
 	"strings"
 
-	"github.com/gucodero/newman/internal/analysis"
+	"github.com/keltam-labs/newman/internal/analysis"
 )
 
 // writeScope writes newmanScope, newmanBeginScope and End when there is a

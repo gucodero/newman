@@ -7,9 +7,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/gucodero/newman"
-	"github.com/gucodero/newman/internal/analysis"
-	"github.com/gucodero/newman/internal/depgraph"
+	"github.com/keltam-labs/newman"
+	"github.com/keltam-labs/newman/internal/analysis"
+	"github.com/keltam-labs/newman/internal/depgraph"
 )
 
 // nameModules picks a unique method name for each provider, derived from its

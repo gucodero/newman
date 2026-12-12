@@ -5,7 +5,7 @@ package main
 import (
 	"context"
 
-	"github.com/gucodero/newman"
+	"github.com/keltam-labs/newman"
 )
 
 // ConfigService depends on nothing: a singleton.

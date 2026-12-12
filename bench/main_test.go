@@ -8,14 +8,14 @@ import (
 
 const sampleOutput = `goos: darwin
 goarch: arm64
-pkg: github.com/gucodero/newman
+pkg: github.com/keltam-labs/newman
 cpu: Apple M5 Pro
 BenchmarkLazyGet         	78521356	         1.503 ns/op	       0 B/op	       0 allocs/op
 BenchmarkLazyGetParallel-18   	1000000000	         0.1180 ns/op	       0 B/op	       0 allocs/op
 BenchmarkResolveFactory 	 5115633	        23.40 ns/op	       8 B/op	       1 allocs/op
 PASS
-ok  	github.com/gucodero/newman	3.1s
-pkg: github.com/gucodero/newman/bench/app
+ok  	github.com/keltam-labs/newman	3.1s
+pkg: github.com/keltam-labs/newman/bench/app
 cpu: Apple M5 Pro
 BenchmarkRunApp	 1748128	        67.44 ns/op	     168 B/op	       7 allocs/op
 PASS

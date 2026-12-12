@@ -6,8 +6,8 @@ import (
 	"go/types"
 	"strings"
 
-	"github.com/gucodero/newman"
-	"github.com/gucodero/newman/internal/analysis"
+	"github.com/keltam-labs/newman"
+	"github.com/keltam-labs/newman/internal/analysis"
 )
 
 // writeModule writes the method that obtains the value of m (none for a

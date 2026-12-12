@@ -12,7 +12,7 @@ import (
 	"example.com/features/internal/returns/data/datasource"
 	usecase3 "example.com/features/internal/returns/usecase"
 	usecase2 "example.com/features/shared/usecase"
-	"github.com/gucodero/newman"
+	"github.com/keltam-labs/newman"
 )
 
 // newmanModules holds every module of the dependency graph. Singleton

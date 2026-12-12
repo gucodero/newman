@@ -1,8 +1,8 @@
 package codegen
 
 import (
-	"github.com/gucodero/newman"
-	"github.com/gucodero/newman/internal/analysis"
+	"github.com/keltam-labs/newman"
+	"github.com/keltam-labs/newman/internal/analysis"
 )
 
 // dependents returns the singletons that may keep a value of module m,
